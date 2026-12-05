@@ -7,7 +7,17 @@ platform that injects its own.
 Local day-to-day work stays on the host (`pnpm dev:all`). Docker is for smoke
 tests and production. Express serves the Vite `dist/` SPA and `/api/*`.
 
-MySQL stays **external**. Never start a database container in this stack.
+PostgreSQL stays **external** (installed on the VPS host). Never start a database
+container in this stack. Containers reach it over TCP with scram auth through
+`host.docker.internal` (`extra_hosts: host-gateway`). Do not use a unix socket:
+peer auth fails.
+
+On the VPS:
+
+- `postgresql.conf`: `listen_addresses = 'localhost,172.17.0.1'` (the docker0 bridge IP)
+- `pg_hba.conf`: `host  <db>  <user>  172.16.0.0/12  scram-sha-256`
+- `DATABASE_URL=postgresql://USER:PASSWORD@host.docker.internal:5432/<db>?sslmode=disable`
+  (URL-encode special characters in the password; never expose 5432 publicly)
 
 ## Layout
 
@@ -18,7 +28,7 @@ MySQL stays **external**. Never start a database container in this stack.
 | `docker-compose.hostinger.yml` | Hostinger + Traefik (GHCR pull, loopback ports, labels) |
 | `docker-compose.dokploy.yml` | Dokploy / Coolify / generic (build, expose) |
 | `docker-compose.override.yml` | Local ports (`127.0.0.1:8080`). Not used by Dokploy/Coolify |
-| `docker/entrypoint.sh` | `HOST_UID`/`HOST_GID` drop, then `prisma migrate deploy` |
+| `docker/entrypoint.sh` | `HOST_UID`/`HOST_GID` drop, then `prisma migrate deploy` unless `RUN_MIGRATIONS=false` |
 | `.dockerignore` | Keeps context small; never bakes `.env` |
 
 Container port is always **8080**. `VITE_*` values are Docker build-args (baked
@@ -48,7 +58,7 @@ Three credentials, easy to mix up:
 5. DNS: `TRAEFIK_HOST` A record → the VPS. Unique loopback `PORT` per app on this box.
 6. Google Cloud: authorized JavaScript origin `https://<TRAEFIK_HOST>` (GIS; no redirect URI).
 7. Commit Prisma migration files (entrypoint runs `prisma migrate deploy`).
-8. Push to `main` with subject `release:` or `fix:` (including `fix(scope):`), or run
+8. Push to `main` (any non-`chore` commit deploys; `[skip deploy]` skips), or run
    **Deploy (Hostinger)** by hand. `[skip deploy]` skips. CI must pass first.
 
 Hostinger `project-name` must be at least 3 characters (use `{{PROJECT_NAME}}`).
@@ -74,7 +84,7 @@ rm /tmp/{{PROJECT_NAME}}.vars /tmp/{{PROJECT_NAME}}.secrets
 | Variable | `TRAEFIK_ROUTER` / `TRAEFIK_ENTRYPOINT` / `TRAEFIK_CERTRESOLVER` | Traefik labels |
 | Variable | `PORT` | Host loopback port (default 8080) |
 | Variable | `HOST_UID` / `HOST_GID` | Container user (default 0) |
-| Secret | `DATABASE_URL` | Prisma MySQL URL (host reachable from the VPS) |
+| Secret | `DATABASE_URL` | Prisma PostgreSQL URL (`host.docker.internal` on the VPS) |
 | Secret | `SESSION_SECRET` | HMAC session secret (min 32 chars) |
 | Variable | `GOOGLE_CLIENT_ID` | Google OAuth client id |
 | Secret | `GOOGLE_CLIENT_SECRET` | Google OAuth client secret |
@@ -118,6 +128,6 @@ files before the first deploy or the container will exit.
 
 ## Out of scope
 
-- MySQL inside Compose
+- PostgreSQL inside Compose
 - Docker required for local `pnpm` development
 - pm2 inside the container

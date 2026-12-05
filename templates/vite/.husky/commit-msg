@@ -1,0 +1,1 @@
+perl -0pi -e 's/^Co-authored-by:.*\n//gim; s/\n+\z/\n/' "$1"

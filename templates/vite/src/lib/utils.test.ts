@@ -11,6 +11,7 @@ describe("cn", () => {
   });
 
   test("ignores falsy values", () => {
-    expect(cn("base", false && "ignored", undefined, null, "active")).toBe("base active");
+    const hidden = false as boolean;
+    expect(cn("base", hidden && "ignored", undefined, null, "active")).toBe("base active");
   });
 });

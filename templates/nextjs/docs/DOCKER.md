@@ -16,10 +16,23 @@ and production.
 | `docker-compose.hostinger.yml` | Hostinger + Traefik (GHCR pull, loopback ports, labels) |
 | `docker-compose.dokploy.yml` | Dokploy / Coolify / generic (build, expose, named volume) |
 | `docker-compose.override.yml` | Local ports (`127.0.0.1:8080`). Not used by Dokploy/Coolify |
-| `docker/entrypoint.sh` | `HOST_UID`/`HOST_GID` drop, then `prisma migrate deploy` |
+| `docker/entrypoint.sh` | `HOST_UID`/`HOST_GID` drop, then `prisma migrate deploy` unless `RUN_MIGRATIONS=false` |
 | `.dockerignore` | Keeps context small; never bakes `.env` |
 
-Container port is always **8080**. The app image does not run MySQL.
+Container port is always **8080**. The app image does not run a database.
+
+With PostgreSQL, it stays **external** (installed on the VPS host). Never start a database
+container in this stack. Containers reach it over TCP with scram auth through
+`host.docker.internal` (`extra_hosts: host-gateway`). Do not use a unix socket:
+peer auth fails.
+
+On the VPS:
+
+- `postgresql.conf`: `listen_addresses = 'localhost,172.17.0.1'` (the docker0 bridge IP)
+- `pg_hba.conf`: `host  <db>  <user>  172.16.0.0/12  scram-sha-256`
+- `DATABASE_URL=postgresql://USER:PASSWORD@host.docker.internal:5432/<db>?sslmode=disable`
+  (URL-encode special characters in the password; never expose 5432 publicly)
+
 
 ## Hostinger
 
@@ -45,7 +58,7 @@ Three credentials, easy to mix up:
 5. DNS: `TRAEFIK_HOST` A record → the VPS. Unique loopback `PORT` per app on this box.
 6. Google Cloud: authorized redirect `https://<TRAEFIK_HOST>/api/auth/callback/google`.
 7. Commit Prisma migration files (entrypoint runs `prisma migrate deploy`).
-8. Push to `main` with subject `release:` or `fix:` (including `fix(scope):`), or run
+8. Push to `main` (any non-`chore` commit deploys; `[skip deploy]` skips), or run
    **Deploy (Hostinger)** by hand. `[skip deploy]` skips. CI must pass first.
 
 Hostinger `project-name` must be at least 3 characters (use `{{PROJECT_NAME}}`).
@@ -112,11 +125,11 @@ APP_IMAGE={{PROJECT_NAME}}:local docker compose -f docker-compose.hostinger.yml 
 ## Entrypoint
 
 Starts as root, drops to `HOST_UID`:`HOST_GID` when those are non-zero, chowns
-`/data`, runs `prisma migrate deploy`, then `next start`. Commit migration files
+`/data`, runs `prisma migrate deploy` (skipped when `RUN_MIGRATIONS=false`), then `next start`. Commit migration files
 before the first deploy or the container will exit.
 
 ## Out of scope
 
-- MySQL inside Compose
+- PostgreSQL inside Compose
 - Docker required for local `pnpm` development
 - pm2 inside the container

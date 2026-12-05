@@ -1,6 +1,7 @@
 #!/bin/sh
 # Drop to HOST_UID:HOST_GID when running as root, chown /data for SQLite,
-# then prisma migrate deploy and exec the CMD.
+# then prisma migrate deploy (unless RUN_MIGRATIONS=false, set by the Hostinger
+# compose `migrate` service) and exec the CMD.
 set -eu
 
 if [ "$(id -u)" = "0" ]; then
@@ -24,7 +25,7 @@ if [ "$(id -u)" = "0" ]; then
   fi
 fi
 
-if [ -d prisma ]; then
+if [ "${RUN_MIGRATIONS:-true}" = "true" ] && [ -d prisma ]; then
   echo "Applying Prisma migrations..."
   ./node_modules/.bin/prisma migrate deploy
 fi

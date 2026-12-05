@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Vite SPA + Express API. Runtime serves dist/ from Express. MySQL is external.
+# Vite SPA + Express API. Runtime serves dist/ from Express. PostgreSQL is external (host-installed).
 
 ARG NODE_VERSION={{NODE_VERSION}}
 
@@ -27,7 +27,7 @@ ARG VITE_GOOGLE_CLIENT_ID=
 ARG VITE_API_BASE_URL=/api
 ENV VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID \
     VITE_API_BASE_URL=$VITE_API_BASE_URL \
-    DATABASE_URL="mysql://build:build@127.0.0.1:3306/build" \
+    DATABASE_URL="postgresql://build:build@127.0.0.1:5432/build" \
     NODE_ENV=production
 COPY . .
 RUN pnpm exec prisma generate \

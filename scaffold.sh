@@ -82,7 +82,7 @@ Options:
   --title TITLE
   --pnpm VERSION              default 10
   --node VERSION              default 24
-  --db sqlite|mysql           nextjs only
+  --db sqlite|postgres        nextjs only
   --database-url URL
   --app-port N
   --api-port N                vite only
@@ -176,11 +176,11 @@ resolve_db() {
       DB_PROVIDER="sqlite"
       DATABASE_URL="file:./dev.db"
       ;;
-    2|mysql)
-      DB_PROVIDER="mysql"
-      DATABASE_URL="mysql://root:password@127.0.0.1:3306/${PROJECT_NAME}"
+    2|postgres|postgresql)
+      DB_PROVIDER="postgresql"
+      DATABASE_URL="postgresql://postgres:password@127.0.0.1:5432/${PROJECT_NAME}"
       ;;
-    *) error "Invalid database: $1 (sqlite or mysql)" ;;
+    *) error "Invalid database: $1 (sqlite or postgres)" ;;
   esac
 }
 
@@ -284,7 +284,7 @@ elif [[ "$YES" -eq 1 ]]; then
 else
   echo ""
   echo -e "Choose template:"
-  echo "  1) vite    — React + Express + Prisma (MySQL)"
+  echo "  1) vite    — React + Express + Prisma (PostgreSQL)"
   echo "  2) nextjs  — Next.js App Router + NextAuth + Prisma"
   echo "  3) cli     — TypeScript command-line tool (no Docker)"
   echo ""
@@ -302,11 +302,11 @@ DB_PROVIDER=""
 DATABASE_URL=""
 
 if [[ "$TEMPLATE" == "vite" ]]; then
-  DB_PROVIDER="mysql"
+  DB_PROVIDER="postgresql"
   apply_or_prompt APP_PORT "Frontend port" "5173" "$FLAG_APP_PORT"
   apply_or_prompt API_PORT "API port" "3001" "$FLAG_API_PORT"
   apply_or_prompt DATABASE_URL "DATABASE_URL" \
-    "mysql://root:password@127.0.0.1:3306/${PROJECT_NAME}" "$FLAG_DATABASE_URL"
+    "postgresql://postgres:password@127.0.0.1:5432/${PROJECT_NAME}" "$FLAG_DATABASE_URL"
 elif [[ "$TEMPLATE" == "nextjs" ]]; then
   apply_or_prompt APP_PORT "App port" "3000" "$FLAG_APP_PORT"
 
@@ -318,7 +318,7 @@ elif [[ "$TEMPLATE" == "nextjs" ]]; then
     echo ""
     echo "  Choose database provider:"
     echo "  1) sqlite  — local file, no server required"
-    echo "  2) mysql   — requires MySQL server"
+    echo "  2) postgres — requires a PostgreSQL server"
     echo ""
     prompt DB_CHOICE "Database" "1"
     resolve_db "$DB_CHOICE"
@@ -422,14 +422,6 @@ render "$TARGET_DIR" \
   "{{API_PORT}}"      "$API_PORT" \
   "{{DEPLOY_SCHEME}}" "$DEPLOY_SCHEME_LABEL"
 
-if [[ "$DB_PROVIDER" == "sqlite" ]]; then
-  SCHEMA_FILE="$TARGET_DIR/prisma/schema.prisma"
-  if [[ -f "$SCHEMA_FILE" ]]; then
-    sed -i.bak '/shadowDatabaseUrl/d' "$SCHEMA_FILE"
-    rm -f "${SCHEMA_FILE}.bak"
-  fi
-fi
-
 # ── CI/CD workflows ────────────────────────────────────────────────────────────
 
 if [[ "$INCLUDE_CICD" =~ ^[Yy]$ ]]; then
@@ -507,19 +499,17 @@ if [[ "$TEMPLATE" == "cli" ]]; then
 elif [[ "$TEMPLATE" == "vite" ]]; then
   echo "  1. cd ${REL_DIR}"
   echo "  2. Fill in .env.vars and .env.secrets, then pnpm env:merge"
-  echo "  3. Create MySQL databases:"
-  echo "       CREATE DATABASE \`${PROJECT_NAME}\`;"
-  echo "       CREATE DATABASE \`${PROJECT_NAME}_shadow\`;"
+  echo "  3. Create the PostgreSQL database:"
+  echo "       createdb ${PROJECT_NAME}"
   echo "  4. pnpm install"
   echo "  5. pnpm prisma:migrate  # commit the migration files"
   echo "  6. pnpm dev:all"
 else
   echo "  1. cd ${REL_DIR}"
   echo "  2. Fill in .env.vars and .env.secrets, then pnpm env:merge"
-  if [[ "$DB_PROVIDER" == "mysql" ]]; then
-    echo "  3. Create MySQL database:"
-    echo "       CREATE DATABASE \`${PROJECT_NAME}\`;"
-    echo "       CREATE DATABASE \`${PROJECT_NAME}_shadow\`;"
+  if [[ "$DB_PROVIDER" == "postgresql" ]]; then
+    echo "  3. Create the PostgreSQL database:"
+    echo "       createdb ${PROJECT_NAME}"
     echo "  4. pnpm install"
     echo "  5. pnpm prisma:migrate  # or prisma:push for local-only"
     echo "  6. pnpm dev"
