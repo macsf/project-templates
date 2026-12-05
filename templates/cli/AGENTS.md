@@ -37,4 +37,5 @@ Install the bin locally: `pnpm link --global` after `pnpm build`, or `pnpm exec 
 - Keep the public surface in `src/index.ts` (or split files under `src/` as the tool grows).
 - `bin` points at `./dist/index.js`. Keep the shebang on the entry file.
 - Pre-commit: `lint-staged` then `pnpm typecheck`.
-- Conventional commits. Branch off `main`. No co-author lines.
+- Conventional commits. Branch off `main`. No co-author lines (`.husky/commit-msg` strips them).
+- Version bump: by hand in `package.json`, one `release: vX.Y.Z` commit on `main` right before `git push`. `feat` is minor, `fix` is patch, breaking is major.

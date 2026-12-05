@@ -7,7 +7,7 @@
 | Frontend | React + Vite + TypeScript |
 | Styling | Tailwind CSS (oklch), shadcn/ui new-york |
 | Backend | Express + TypeScript (tsx, NodeNext) |
-| Database | MySQL via Prisma |
+| Database | PostgreSQL via Prisma |
 | Auth | Google OAuth + HMAC SHA-256 session cookies |
 | Testing | Vitest + jsdom + Testing Library |
 | Package Mgr | pnpm |
@@ -110,7 +110,7 @@ When `DEV_BYPASS_AUTH=true`, every request is authenticated as `DEV_USER_EMAIL`.
 - Never commit `.env`, `.env.vars`, or `.env.secrets`.
 - `DEV_BYPASS_AUTH=true` is for local dev only.
 - Add routes in `server/src/routes/`, protect with `requireAuth`.
-- Database: MySQL only. Use `prisma:migrate` (not `db push`) for schema changes.
+- Database: PostgreSQL only. Use `prisma:migrate` (not `db push`) for schema changes.
 
 ## Git & deploy workflow
 
@@ -119,5 +119,7 @@ When `DEV_BYPASS_AUTH=true`, every request is authenticated as `DEV_USER_EMAIL`.
 - Conventional commits (`feat:`, `fix:`, `chore:`, `style:`, `release:`). No co-author lines.
 - Pre-commit (`.husky/pre-commit`) runs `lint-staged` then `pnpm typecheck`. Keep both clean.
 - Deploy with Docker (Hostinger or Dokploy/Coolify). See `docs/DOCKER.md`. No pm2.
-- Hostinger: merging to `main` deploys only when a commit subject starts with `release:` or `fix:`. `workflow_dispatch` always deploys.
+- Hostinger: a push to `main` deploys unless every commit in it is `chore` or any commit says `[skip deploy]`. `workflow_dispatch` always deploys.
+- Version bump: versions live in `package.json`, bumped by hand. One `release: vX.Y.Z` commit (touches only `version`), made on `main` after merging the feature branch and right before `git push`, so one push is one deploy. Never `chore:` for a bump (the gate skips it). `feat` is minor, `fix` is patch, breaking is major.
+- `.husky/commit-msg` strips `Co-authored-by` lines.
 - Local container: `docker compose build && docker compose up -d` (http://127.0.0.1:8080). Production Express serves `dist/`.

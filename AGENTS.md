@@ -39,8 +39,8 @@ Key vars: `{{PROJECT_NAME}}`, `{{PROJECT_TITLE}}`, `{{PNPM_VERSION}}`, `{{NODE_V
 
 | Folder | Framework | Auth | DB | CI/CD tier |
 |---|---|---|---|---|
-| `vite` | React + Vite + Express | Google OAuth (session cookie) | Prisma + MySQL | `docker-hostinger`, `docker-compose`, or `library` |
-| `nextjs` | Next.js App Router | Google OAuth (NextAuth) | Prisma + SQLite or MySQL | `docker-hostinger`, `docker-compose`, or `library` |
+| `vite` | React + Vite + Express | Google OAuth (session cookie) | Prisma + PostgreSQL | `docker-hostinger`, `docker-compose`, or `library` |
+| `nextjs` | Next.js App Router | Google OAuth (NextAuth) | Prisma + SQLite or PostgreSQL | `docker-hostinger`, `docker-compose`, or `library` |
 | `cli` | TypeScript ESM CLI | none | none | `library` |
 
 ## CI/CD source
@@ -80,7 +80,9 @@ Do not add a PM2 / DigitalOcean tarball deploy. That path is retired.
   Entrypoint runs `prisma migrate deploy`; commit migration files before first deploy.
 - Never commit secrets or `.env` files.
 - Husky pre-commit: `lint-staged` then `pnpm typecheck`.
-- Conventional commits. Hostinger deploys only on `release:` / `fix:` subjects.
+- Conventional commits. Hostinger deploys on any push to `main` unless every commit is `chore` or says `[skip deploy]`.
+- Version bump: by hand in `package.json`, one `release: vX.Y.Z` commit on `main` right before `git push` (never `chore:`, the gate skips it).
+- Every template ships `.husky/commit-msg` (strips `Co-authored-by`).
 
 ## scaffold.sh conventions
 

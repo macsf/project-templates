@@ -6,8 +6,8 @@ Opinionated project starters. Three templates, one scaffold script.
 
 | Template | Stack | Auth | DB |
 |---|---|---|---|
-| `vite` | React + Vite + Express + Tailwind + shadcn/ui | Google OAuth (session-based) | Prisma + MySQL |
-| `nextjs` | Next.js App Router + Tailwind + shadcn/ui | Google OAuth (NextAuth) | Prisma + SQLite or MySQL |
+| `vite` | React + Vite + Express + Tailwind + shadcn/ui | Google OAuth (session-based) | Prisma + PostgreSQL |
+| `nextjs` | Next.js App Router + Tailwind + shadcn/ui | Google OAuth (NextAuth) | Prisma + SQLite or PostgreSQL |
 | `cli` | TypeScript ESM CLI (`bin` → `dist/index.js`) | none | none |
 
 Web templates ship with Docker unless you pick **none**. The CLI template is CI only (no Docker).
@@ -59,7 +59,7 @@ Interactive prompts (when flags are omitted):
 1. Project name (kebab-case, min 3 chars)
 2. Template: `vite`, `nextjs`, or `cli`
 3. pnpm/Node version (defaults: 10 / 24)
-4. DB provider: SQLite or MySQL (Next.js only)
+4. DB provider: SQLite or PostgreSQL (Next.js only)
 5. Deploy scheme (web only): Hostinger, Dokploy/Coolify, or none
 6. Bump dependencies to npm latest (default yes: `pnpm update --latest`)
 
@@ -89,7 +89,9 @@ Local container smoke (Docker schemes): `docker compose build && docker compose 
 | **Dokploy / Coolify** | CI only | Builds `Dockerfile` from the repo | `build:` + `expose:`, no Traefik labels |
 | **none** | CI only (`library` tier) | You run it (or publish the CLI) | Docker files stripped |
 
-Push to `main` deploys on Hostinger only when a commit subject starts with `release:` or `fix:` (including `fix(scope):`). `workflow_dispatch` always deploys.
+Push to `main` deploys on Hostinger unless every commit in it is `chore:` or any commit message contains `[skip deploy]`. `workflow_dispatch` always deploys.
+
+**Version bumping:** versions live in `package.json` and are bumped by hand. Make one `release: vX.Y.Z` commit (version field only) on `main` after merging the feature branch and right before `git push`, so one push is one deploy. Use `release:`, never `chore:`. `feat` is minor, `fix` is patch, breaking is major.
 
 Hostinger first deploy: [`docs/HOSTINGER.md`](docs/HOSTINGER.md). After scaffolding, the same steps live in `docs/DOCKER.md`.
 
@@ -103,7 +105,7 @@ Need: GitHub environment `deploy` (API key, VM ID, Traefik, app secrets), VPS SS
 | `{{PROJECT_TITLE}}` | Title Case display name | derived from name |
 | `{{PNPM_VERSION}}` | pnpm version | 10 |
 | `{{NODE_VERSION}}` | Node.js version | 24 |
-| `{{DB_PROVIDER}}` | `sqlite` or `mysql` (nextjs) | `sqlite` |
+| `{{DB_PROVIDER}}` | `sqlite` or `postgresql` (nextjs) | `sqlite` |
 | `{{DATABASE_URL}}` | Prisma connection string | per provider |
 | `{{APP_PORT}}` | Frontend dev port | 5173 (vite), 3000 (next) |
 | `{{API_PORT}}` | Backend API port (vite only) | 3001 |

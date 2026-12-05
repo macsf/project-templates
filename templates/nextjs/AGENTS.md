@@ -147,5 +147,7 @@ Access control (see `lib/auth.ts`):
 - Conventional commits (`feat:`, `fix:`, `chore:`, `style:`, `release:`). No co-author lines.
 - Pre-commit (`.husky/pre-commit`) runs `lint-staged` then `pnpm typecheck`. Keep both clean.
 - Deploy with Docker (Hostinger or Dokploy/Coolify). See `docs/DOCKER.md`. No pm2.
-- Hostinger: merging to `main` deploys only when a commit subject starts with `release:` or `fix:`. `workflow_dispatch` always deploys.
+- Hostinger: a push to `main` deploys unless every commit in it is `chore` or any commit says `[skip deploy]`. `workflow_dispatch` always deploys.
+- Version bump: versions live in `package.json`, bumped by hand. One `release: vX.Y.Z` commit (touches only `version`), made on `main` after merging the feature branch and right before `git push`, so one push is one deploy. Never `chore:` for a bump (the gate skips it). `feat` is minor, `fix` is patch, breaking is major.
+- `.husky/commit-msg` strips `Co-authored-by` lines.
 - Local container: `docker compose build && docker compose up -d` (http://127.0.0.1:8080).

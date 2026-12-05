@@ -39,7 +39,7 @@ rm /tmp/<project>.vars /tmp/<project>.secrets
    - Next.js: authorized redirect `https://<TRAEFIK_HOST>/api/auth/callback/google`
 7. Commit Prisma migration files. The container runs `prisma migrate deploy` on start and exits if there are none.
 8. Pick a loopback `PORT` that is **unique on this VPS** (Traefik reaches `127.0.0.1:$PORT`).
-9. Deploy: push to `main` with a subject starting `release:` or `fix:` (including `fix(scope):`), or run **Deploy (Hostinger)** by hand (`workflow_dispatch`). `[skip deploy]` in any commit of the push skips it. CI must pass first.
+9. Deploy: push to `main` (skipped when every commit is `chore:` or any commit has `[skip deploy]`), or run **Deploy (Hostinger)** by hand (`workflow_dispatch`). CI must pass first. Bump the version with a `release: vX.Y.Z` commit right before the push.
 
 Compose **pulls** `APP_IMAGE`. There is no `build:` key. Image is `ghcr.io/<owner>/<repo>:<sha>`.
 
@@ -86,5 +86,5 @@ Project dir on the VPS is `/docker/<project-name>/`. Next.js SQLite bind-mount i
 ## After it ships
 
 - `https://<TRAEFIK_HOST>/api/health` should return ok.
-- Later deploys: `release:` / `fix:` on `main`, or **workflow_dispatch**.
+- Later deploys: a push to `main` with at least one non-`chore` commit, or **workflow_dispatch**.
 - App secrets (API keys, OAuth) stay on the same `deploy` environment. The action writes the project `.env` on the VPS. Never bake tokens into the image.
