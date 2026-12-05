@@ -1,11 +1,12 @@
 #!/bin/sh
-# Drop to HOST_UID:HOST_GID when running as root, then prisma migrate deploy
-# and exec the CMD.
+# Drop to HOST_UID:HOST_GID when running as root, run prisma migrate deploy unless
+# RUN_MIGRATIONS=false (the Hostinger compose `migrate` service does it once), and exec the CMD.
 set -eu
 
 if [ "$(id -u)" = "0" ]; then
   TARGET_UID="${HOST_UID:-0}"
   TARGET_GID="${HOST_GID:-0}"
+  mkdir -p /home/app
 
   case "$TARGET_UID" in
     ""|*[!0-9]*) TARGET_UID=0 ;;
@@ -22,7 +23,7 @@ if [ "$(id -u)" = "0" ]; then
   fi
 fi
 
-if [ -d prisma ]; then
+if [ "${RUN_MIGRATIONS:-true}" = "true" ] && [ -d prisma ]; then
   echo "Applying Prisma migrations..."
   ./node_modules/.bin/prisma migrate deploy
 fi

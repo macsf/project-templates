@@ -3,7 +3,7 @@
 # The platform builds this file from the repo. Set env vars in the platform
 # Environment tab and routing in the Domains tab (service web, port 8080).
 # No Traefik labels here: the platform generates them.
-# MySQL is external.
+# PostgreSQL is external (use a host the container can reach, not localhost).
 #
 # Local: docker compose build && docker compose up -d
 #        (docker-compose.override.yml publishes 127.0.0.1:8080)
