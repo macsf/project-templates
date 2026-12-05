@@ -3,9 +3,8 @@ generator client {
 }
 
 datasource db {
-  provider          = "{{DB_PROVIDER}}"
-  url               = env("DATABASE_URL")
-  shadowDatabaseUrl = env("SHADOW_DATABASE_URL") # optional: needed for providers that don't support CREATE DATABASE (e.g. PlanetScale, Railway)
+  provider = "{{DB_PROVIDER}}"
+  url      = env("DATABASE_URL")
 }
 
 model Account {

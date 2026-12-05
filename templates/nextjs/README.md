@@ -36,6 +36,41 @@ pnpm dev
 
 Frontend: http://localhost:{{APP_PORT}}
 
+## Local database over an SSH tunnel
+
+Production Postgres runs natively on the VPS and is not exposed publicly (port 5432 stays closed).
+To use that server (or a dev copy of it) from your machine, forward a local port over SSH.
+
+1. Add a host alias to your own `~/.ssh/config` (example values, use your VPS and a free local port):
+
+```
+Host postgres-dev
+  HostName <vps-host-or-ip>
+  User <ssh-user>
+  IdentityFile ~/.ssh/<key>
+  LocalForward 5433 127.0.0.1:5432
+```
+
+2. Open the tunnel (idempotent: it does nothing if the port is already listening):
+
+```bash
+pnpm dev:tunnel   # keep it running in its own terminal
+```
+
+3. Point `DATABASE_URL` in `.env.secrets` at the forwarded port, then `pnpm env:merge`:
+
+```
+DATABASE_URL=postgresql://USER:PASSWORD@127.0.0.1:5433/{{PROJECT_NAME}}?sslmode=disable
+```
+
+The script is `package.json` `dev:tunnel`. Start it before `pnpm dev`. It is not part of `dev`, so projects without a tunnel are unaffected.
+
+Rules:
+
+- Use a separate dev database and role, never the production one, when running `prisma:migrate`.
+- Keep the tunnel bound to `127.0.0.1` (the default). Never forward to `0.0.0.0`.
+- No VPS? Run a local Postgres instead (`createdb {{PROJECT_NAME}}`) and keep port 5432 in `DATABASE_URL`.
+
 ## Commands
 
 | Command                    | Description                          |

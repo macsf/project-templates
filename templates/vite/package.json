@@ -6,6 +6,7 @@
   "version": "0.1.0",
   "scripts": {
     "dev:all": "concurrently -n web,server -c cyan,yellow \"pnpm dev:web\" \"pnpm dev:server\"",
+    "dev:tunnel": "lsof -tiTCP:5433 -sTCP:LISTEN >/dev/null || ssh -N -o ExitOnForwardFailure=yes postgres-dev",
     "dev:web": "vite dev",
     "dev:server": "tsx watch server/src/index.ts",
     "build": "pnpm build:web && pnpm build:server",

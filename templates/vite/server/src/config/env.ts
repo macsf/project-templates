@@ -5,7 +5,6 @@ const envSchema = z.object({
   PORT: z.coerce.number().default(3001),
   FRONTEND_URL: z.string().url(),
   DATABASE_URL: z.string().min(1),
-  SHADOW_DATABASE_URL: z.string().optional(),
   SESSION_SECRET: z.string().min(32),
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
