@@ -61,7 +61,8 @@ Interactive prompts (when flags are omitted):
 3. pnpm/Node version (defaults: 10 / 24)
 4. DB provider: SQLite or PostgreSQL (Next.js only)
 5. Deploy scheme (web only): Hostinger, Dokploy/Coolify, or none
-6. Bump dependencies to npm latest (default yes: `pnpm update --latest`)
+6. CI runner (when CI/CD is included): GitHub-hosted (default) or self-hosted (`--runner github|self-hosted`)
+7. Bump dependencies to npm latest (default yes: `pnpm update --latest`)
 
 Then it copies the template, substitutes all `{{VARS}}`, wires CI/CD, installs deps (`pnpm update --latest` or `pnpm install`), and runs `git init`.
 
@@ -131,3 +132,9 @@ project-templates/
 Workflows source: [macsf/workflow-templates](https://github.com/macsf/workflow-templates), included as a git submodule at `workflow-templates/`.
 
 The scaffold copies the matching tier (`docker-hostinger`, `docker-compose`, or `library`) into `.github/`.
+
+### CI runner
+
+- `github` (default): workflows keep `runs-on: ubuntu-latest`.
+- `self-hosted`: `scaffold.sh` rewrites the copied workflows for a runner labelled `self-hosted, linux, x64, homelab`. It changes `runs-on`, turns the fixed Postgres service port `5432:5432` into a dynamic port (the host's own Postgres shares `localhost`), and drops `setup-buildx-action` plus the `type=gha` cache (layer cache persists on the runner).
+- Register the runner for the new repo before the first push, or jobs queue. Use it for private repos you control only (the runner has Docker access, which is root-equivalent).

@@ -53,6 +53,8 @@ Docker schemes:
 - **Dokploy / Coolify:** CI only. Platform builds Compose (`build:` + `expose:`, no Traefik labels). SQLite uses a named volume.
 - **none:** CI only (`library` tier). Docker files are not copied (CLI) or stripped (web).
 
+Runner choice (`--runner github|self-hosted`, prompted when CI is included): `self-hosted` post-processes the copied workflows in `convert_to_self_hosted` (`scaffold.sh`). If a workflow-templates change alters `runs-on`, the Postgres service port, buildx, or `type=gha` lines, update the sed rules there.
+
 Do not add a PM2 / DigitalOcean tarball deploy. That path is retired.
 
 ## When editing templates

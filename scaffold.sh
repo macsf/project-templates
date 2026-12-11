@@ -13,6 +13,9 @@ CYAN='\033[0;36m'
 BOLD='\033[1m'
 RESET='\033[0m'
 
+# Labels of the self-hosted runner (see the github-runner.sh setup)
+SELF_HOSTED_RUNS_ON="[self-hosted, linux, x64, homelab]"
+
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
 info()    { echo -e "${CYAN}[info]${RESET} $*"; }
@@ -88,6 +91,7 @@ Options:
   --api-port N                vite only
   --deploy hostinger|docker-compose|none
   --ci / --no-ci
+  --runner github|self-hosted GitHub Actions runner (default github)
   --bump / --no-bump          pnpm update --latest
   --yes, -y                   no prompts; missing values use defaults
   --help, -h
@@ -170,6 +174,34 @@ resolve_deploy() {
   esac
 }
 
+resolve_runner() {
+  case "$1" in
+    1|github|github-hosted) RUNNER="github"; RUNNER_LABEL="GitHub-hosted" ;;
+    2|self-hosted|local)    RUNNER="self-hosted"; RUNNER_LABEL="Self-hosted (homelab)" ;;
+    *) error "Invalid runner: $1 (github or self-hosted)" ;;
+  esac
+}
+
+# Point the copied workflows at the self-hosted runner.
+# The machine's own services share localhost, so fixed service ports and the
+# gha buildx cache are replaced (layer cache persists on the runner).
+convert_to_self_hosted() {
+  local wf_dir="$1"
+  local file
+  for file in "$wf_dir"/*.yml; do
+    [[ -f "$file" ]] || continue
+    sed -i.bak -E \
+      -e "s|^([[:space:]]*runs-on:[[:space:]]*)ubuntu-[a-z0-9.]+[[:space:]]*$|\1${SELF_HOSTED_RUNS_ON}|" \
+      -e 's|^([[:space:]]*- )5432:5432[[:space:]]*$|\15432|' \
+      -e "s|127\\.0\\.0\\.1:5432/|127.0.0.1:\${{ job.services.postgres.ports['5432'] }}/|" \
+      -e '/uses: docker\/setup-buildx-action/d' \
+      -e '/^[[:space:]]*cache-(from|to): type=gha/d' \
+      "$file"
+    rm -f "${file}.bak"
+    echo "  converted $file"
+  done
+}
+
 resolve_db() {
   case "$1" in
     1|sqlite)
@@ -204,6 +236,7 @@ FLAG_APP_PORT=""
 FLAG_API_PORT=""
 FLAG_DEPLOY=""
 FLAG_CI=""
+FLAG_RUNNER=""
 FLAG_BUMP=""
 TARGET_DIR=""
 
@@ -221,6 +254,7 @@ while [[ $# -gt 0 ]]; do
     --deploy)        require_flag_value "$@"; FLAG_DEPLOY="$2"; shift 2 ;;
     --ci)            FLAG_CI="Y"; shift ;;
     --no-ci)         FLAG_CI="n"; shift ;;
+    --runner)        require_flag_value "$@"; FLAG_RUNNER="$2"; shift 2 ;;
     --bump)          FLAG_BUMP="Y"; shift ;;
     --no-bump)       FLAG_BUMP="n"; shift ;;
     --yes|-y)        YES=1; shift ;;
@@ -352,6 +386,22 @@ else
   INCLUDE_CICD="n"
 fi
 
+RUNNER="github"
+RUNNER_LABEL="GitHub-hosted"
+if [[ "$INCLUDE_CICD" =~ ^[Yy]$ ]]; then
+  if [[ -n "$FLAG_RUNNER" ]]; then
+    resolve_runner "$FLAG_RUNNER"
+  elif [[ "$YES" -eq 0 ]]; then
+    echo ""
+    echo "  CI runner:"
+    echo "  1) github       : GitHub-hosted runners (ubuntu-latest, uses Actions minutes)"
+    echo "  2) self-hosted  : your own runner (private repos you control only)"
+    echo ""
+    prompt RUNNER_CHOICE "CI runner" "1"
+    resolve_runner "$RUNNER_CHOICE"
+  fi
+fi
+
 echo ""
 apply_yn BUMP_DEPS "Bump dependencies to npm latest?" "Y" "$FLAG_BUMP"
 
@@ -367,6 +417,7 @@ echo "  Directory:      $TARGET_DIR"
 [[ -n "$API_PORT" ]] && echo "  API port:       $API_PORT"
 [[ -n "$DB_PROVIDER" ]] && echo "  DB provider:    $DB_PROVIDER"
 echo "  Deploy:         $DEPLOY_SCHEME_LABEL"
+[[ "$INCLUDE_CICD" =~ ^[Yy]$ ]] && echo "  CI runner:      $RUNNER_LABEL"
 echo "  Node version:   $NODE_VERSION"
 echo "  pnpm version:   $PNPM_VERSION"
 if [[ "$BUMP_DEPS" =~ ^[Yy]$ ]]; then
@@ -435,6 +486,11 @@ if [[ "$INCLUDE_CICD" =~ ^[Yy]$ ]]; then
     mkdir -p "$TARGET_DIR/.github/scripts"
     copy_rendered "$WORKFLOWS_ROOT/scripts/deploy-gate.sh" "$TARGET_DIR/.github/scripts/deploy-gate.sh"
     chmod +x "$TARGET_DIR/.github/scripts/deploy-gate.sh"
+  fi
+
+  if [[ "$RUNNER" == "self-hosted" ]]; then
+    info "Converting workflows to the self-hosted runner"
+    convert_to_self_hosted "$TARGET_DIR/.github/workflows"
   fi
 
   render "$TARGET_DIR/.github" \
@@ -528,6 +584,13 @@ elif [[ "$TEMPLATE" == "nextjs" ]]; then
   echo ""
   echo "  Google OAuth redirect URI:"
   echo "    http://localhost:${APP_PORT}/api/auth/callback/google"
+fi
+
+if [[ "$RUNNER" == "self-hosted" && "$INCLUDE_CICD" =~ ^[Yy]$ ]]; then
+  echo ""
+  echo "  Self-hosted runner: register one for this repo BEFORE the first push"
+  echo "  (Settings > Actions > Runners, labels: ${SELF_HOSTED_RUNS_ON}), or jobs stay queued."
+  echo "  Private repos you control only. Keep pull_request_target out of the workflows."
 fi
 
 if [[ "$DEPLOY_SCHEME" == "hostinger" ]]; then
