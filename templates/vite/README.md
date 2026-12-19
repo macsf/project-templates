@@ -43,7 +43,9 @@ API: http://localhost:{{API_PORT}}
 The development Postgres is not exposed publicly. `pnpm dev:tunnel` forwards a local port to it
 through Cloudflare Access (needs the `cloudflared` binary on PATH).
 
-1. Set the tunnel in `.env.vars` and `.env.secrets`, then `pnpm env:merge`:
+1. Get a service token (ask your Cloudflare admin if you cannot): Cloudflare Zero Trust, Access, Service auth, Service Tokens, create one and copy the Client ID and Client Secret (the secret is shown once). The Access application that fronts the database needs a policy with action Service Auth that includes this token.
+
+2. Set the tunnel in `.env.vars` and `.env.secrets`, then `pnpm env:merge`:
 
 ```
 # .env.vars
@@ -56,7 +58,7 @@ CF_ACCESS_CLIENT_SECRET=<service-token-secret>
 DATABASE_URL=postgresql://USER:PASSWORD@127.0.0.1:5432/{{PROJECT_NAME}}
 ```
 
-2. `pnpm dev:all` starts the tunnel together with the web and API servers. `pnpm dev:tunnel` opens only the tunnel.
+3. `pnpm dev:all` starts the tunnel together with the web and API servers. `pnpm dev:tunnel` opens only the tunnel.
 
 The script is `scripts/dev-tunnel.mjs`. It does nothing if the local port is already listening.
 
