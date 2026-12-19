@@ -1,6 +1,6 @@
 #!/bin/sh
-# Drop to HOST_UID:HOST_GID when running as root, chown /data for SQLite,
-# then prisma migrate deploy (unless RUN_MIGRATIONS=false, set by the Hostinger
+# Drop to HOST_UID:HOST_GID when running as root, chown /data,
+# then prisma migrate deploy (unless RUN_MIGRATIONS=false, set by a separate
 # compose `migrate` service) and exec the CMD.
 set -eu
 

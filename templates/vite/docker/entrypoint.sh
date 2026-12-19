@@ -1,6 +1,6 @@
 #!/bin/sh
 # Drop to HOST_UID:HOST_GID when running as root, run prisma migrate deploy unless
-# RUN_MIGRATIONS=false (the Hostinger compose `migrate` service does it once), and exec the CMD.
+# RUN_MIGRATIONS=false (a separate compose `migrate` service may do it once), and exec the CMD.
 set -eu
 
 if [ "$(id -u)" = "0" ]; then

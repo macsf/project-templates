@@ -14,7 +14,9 @@ Web templates ship with Docker unless you pick **none**. The CLI template is CI 
 
 Shared:
 
-- TypeScript strict mode
+- TypeScript strict mode (TypeScript 7 `tsc`; ESLint runs on the TS 6 API via an `npm:@typescript/typescript6` alias until typescript-eslint supports 7)
+- Prisma 7 (`prisma.config.ts` + driver adapter: `@prisma/adapter-pg`, or `@prisma/adapter-better-sqlite3` for Next.js + SQLite)
+- Vite 8 (native `resolve.tsconfigPaths`, JSON import attributes) for the `vite` template
 - ESLint flat config + Prettier
 - Husky pre-commit (`lint-staged` + `pnpm typecheck`)
 - GitHub Actions CI (+ Hostinger deploy when that scheme is chosen)
@@ -60,11 +62,14 @@ Interactive prompts (when flags are omitted):
 2. Template: `vite`, `nextjs`, or `cli`
 3. pnpm/Node version (defaults: 10 / 24)
 4. DB provider: SQLite or PostgreSQL (Next.js only)
-5. Deploy scheme (web only): Hostinger, Dokploy/Coolify, or none
-6. CI runner (when CI/CD is included): GitHub-hosted (default) or self-hosted (`--runner github|self-hosted`)
-7. Bump dependencies to npm latest (default yes: `pnpm update --latest`)
+5. Dev database tunnel (PostgreSQL only): Cloudflare Access hostname and local port (`--tunnel`, `--tunnel-hostname`, `--tunnel-port`). Nothing is hard-coded: the hostname lands in `.env.vars`
+6. Deploy scheme (web only): Hostinger, Dokploy/Coolify, or none
+7. CI runner (when CI/CD is included): GitHub-hosted (default) or self-hosted (`--runner github|self-hosted`)
+8. Bump dependencies to npm latest (default yes: `pnpm update --latest`; `prisma` is re-pinned to the `@prisma/client` version because its npm `latest` tag can be a pre-release major)
 
-Then it copies the template, substitutes all `{{VARS}}`, wires CI/CD, installs deps (`pnpm update --latest` or `pnpm install`), and runs `git init`.
+Then it copies the template, substitutes all `{{VARS}}`, removes everything the chosen options do not use (other deploy scheme, tunnel, other DB provider), wires CI/CD, generates `SESSION_SECRET` / `NEXTAUTH_SECRET` in the local `.env.secrets`, installs deps (`pnpm update --latest` or `pnpm install`), and runs `git init`.
+
+Every prompt has a flag, so `--yes` runs fully non-interactive (see `bash scaffold.sh --help`). The last output line is `scaffold-result: {json}` with the chosen options, for agents and scripts. The generated `AGENTS.md`, README, and `docs/DOCKER.md` describe only the options chosen. If an unchosen option leaves a reference behind (Hostinger, Dokploy, tunnel, SQLite, PostgreSQL, an unrendered `{{VAR}}`), scaffold stops with a `[leftover]` report.
 
 Do not put `"next": "latest"` in the template `package.json`. Packages have a `latest` dist-tag, not an LTS tag (that is a Node thing). Scaffold-time `pnpm update --latest` rewrites pins and writes the lockfile. It can jump majors. After that, Dependabot keeps minors/patches.
 
@@ -111,6 +116,12 @@ Need: GitHub environment `deploy` (API key, VM ID, Traefik, app secrets), VPS SS
 | `{{APP_PORT}}` | Frontend dev port | 5173 (vite), 3000 (next) |
 | `{{API_PORT}}` | Backend API port (vite only) | 3001 |
 | `{{DEPLOY_SCHEME}}` | `Hostinger`, `Dokploy / Coolify`, or `CI only` | chosen at scaffold |
+| `{{DB_TUNNEL_HOSTNAME}}` | Cloudflare Access hostname of the dev DB (tunnel only) | asked at scaffold |
+| `{{DB_TUNNEL_PORT}}` | Local tunnel port (tunnel only) | 5432 |
+
+## Optional blocks
+
+Option-specific text is wrapped in marker lines that `scaffold.sh` strips for options not chosen: `# @if feature` ... `# @endif` (yml, sh, env, Dockerfile), `<!-- @if feature -->` ... `<!-- @endif -->` (md). Features: `hostinger`, `dokploy`, `docker` (any scheme but none), `tunnel`, `sqlite`, `postgres`. `!feature` inverts. JSON (`package.json`) cannot hold markers: `scaffold.sh` edits it with `edit_package_json`. Next.js + SQLite swaps `lib/prisma.sqlite.ts` over `lib/prisma.ts`.
 
 ## Structure
 

@@ -2,8 +2,13 @@
 #
 # - Image is built in CI and pushed to GHCR (no `build:` here; Hostinger only pulls)
 # - Publish on 127.0.0.1 only. Traefik uses host networking and reads Docker labels.
+# @if postgres
 # - PostgreSQL is external on the VPS host (host.docker.internal, scram over TCP; see
-#   docs/DOCKER.md). SQLite (if used) bind-mounts ./data → /data
+#   docs/DOCKER.md).
+# @endif
+# @if sqlite
+# - SQLite bind-mounts ./data → /data
+# @endif
 # - `migrate` runs once; `web` starts only after it exits successfully.
 # - No YAML merge keys (`<<:`). Hostinger's Compose UI rejects them.
 #   (Hostinger project dir is /docker/{{PROJECT_NAME}}/).

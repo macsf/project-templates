@@ -1,11 +1,13 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
-import tsconfigPaths from "vite-tsconfig-paths";
-import { version } from "./package.json";
+import pkg from "./package.json" with { type: "json" };
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), tsconfigPaths()],
+  plugins: [react(), tailwindcss()],
+  resolve: {
+    tsconfigPaths: true,
+  },
   server: {
     port: {{APP_PORT}},
     proxy: {
@@ -16,6 +18,6 @@ export default defineConfig({
     },
   },
   define: {
-    "import.meta.env.VITE_APP_VERSION": JSON.stringify(version),
+    "import.meta.env.VITE_APP_VERSION": JSON.stringify(pkg.version),
   },
 });

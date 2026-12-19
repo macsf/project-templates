@@ -3,3 +3,6 @@ allowBuilds:
   "@prisma/engines": true
   esbuild: true
   prisma: true
+# @if sqlite
+  better-sqlite3: true
+# @endif

@@ -87,6 +87,9 @@ Options:
   --node VERSION              default 24
   --db sqlite|postgres        nextjs only
   --database-url URL
+  --tunnel / --no-tunnel      develop against a Postgres behind a Cloudflare Access tunnel
+  --tunnel-hostname HOST      Cloudflare Access hostname of the database (implies --tunnel)
+  --tunnel-port N             local port for the tunnel (default 5432)
   --app-port N
   --api-port N                vite only
   --deploy hostinger|docker-compose|none
@@ -216,9 +219,101 @@ resolve_db() {
   esac
 }
 
+# ── Option cleanup helpers ────────────────────────────────────────────────────
+
+# A Cloudflare Access hostname: dotted, no scheme, no path, no spaces. Rejects SSH aliases.
+valid_tunnel_hostname() {
+  [[ "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$ ]]
+}
+
+valid_port() {
+  [[ "$1" =~ ^[0-9]+$ ]] && (( $1 >= 1 && $1 <= 65535 ))
+}
+
+gen_secret() {
+  node -p "require('node:crypto').randomBytes(32).toString('hex')"
+}
+
+# Set KEY=<value> on the first line of a dotenv file that is exactly KEY= (blank value).
+fill_blank_secret() {
+  local file="$1" key="$2" value
+  grep -q "^${key}=\$" "$file" || return 0
+  value="$(gen_secret)"
+  sed -i.bak "s|^${key}=\$|${key}=${value}|" "$file"
+  rm -f "${file}.bak"
+}
+
+# Keep or drop blocks marked with `@if <feature>` ... `@endif` (comment prefix #, // or <!-- -->).
+# `@if !<feature>` keeps the block when the feature is off. Marker lines are always removed.
+# $2.. = enabled features.
+strip_blocks() {
+  local dir="$1"
+  shift
+  local feats=" $* "
+  local file tmp
+  while IFS= read -r file; do
+    tmp="${file}.strip"
+    awk -v feats="$feats" '
+      function active(  i) { for (i = 1; i <= depth; i++) if (!ok[i]) return 0; return 1 }
+      {
+        if (match($0, /^[[:space:]]*(#|\/\/|<!--)[[:space:]]*@if[[:space:]]+!?[a-z0-9-]+/)) {
+          name = substr($0, RSTART, RLENGTH)
+          sub(/^.*@if[[:space:]]+/, "", name)
+          neg = (substr(name, 1, 1) == "!")
+          if (neg) name = substr(name, 2)
+          on = index(feats, " " name " ") > 0
+          depth++
+          ok[depth] = neg ? !on : on
+          next
+        }
+        if ($0 ~ /^[[:space:]]*(#|\/\/|<!--)[[:space:]]*@endif/) { depth--; next }
+        if (active()) print
+      }
+    ' "$file" > "$tmp"
+    cat "$tmp" > "$file"
+    rm -f "$tmp"
+  done < <(grep -rlE '(#|//|<!--)[[:space:]]*@if[[:space:]]' "$dir" \
+    --exclude-dir=node_modules --exclude-dir=.git --exclude=pnpm-lock.yaml 2>/dev/null || true)
+}
+
+# Edit package.json with a small node program (JSON has no comments, so no marker blocks).
+# $1 = target dir, $2 = JS body that mutates `p`.
+edit_package_json() {
+  local dir="$1" body="$2"
+  node -e '
+    const fs = require("node:fs");
+    const file = process.argv[1] + "/package.json";
+    const p = JSON.parse(fs.readFileSync(file, "utf8"));
+    '"$body"'
+    fs.writeFileSync(file, JSON.stringify(p, null, 2) + "\n");
+  ' "$dir"
+}
+
+# Fail when the scaffold left references to options the user did not choose.
+check_leftovers() {
+  local dir="$1" problems=0 hits
+  report() {
+    hits="$(grep -rniE "$2" "$dir" --exclude-dir=node_modules --exclude-dir=.git \
+      --exclude=pnpm-lock.yaml --exclude-dir=.github 2>/dev/null || true)"
+    if [[ -n "$hits" ]]; then
+      echo -e "${RED}[leftover]${RESET} $1:" >&2
+      echo "$hits" | head -20 >&2
+      problems=1
+    fi
+  }
+  report "unrendered template variables" '(^|[^$])\{\{[A-Z_]+\}\}'
+  [[ "$DEPLOY_SCHEME" == "hostinger" ]] || report "Hostinger references" 'hostinger'
+  [[ "$DEPLOY_SCHEME" == "docker-compose" ]] || report "Dokploy references" 'dokploy'
+  [[ "$DEPLOY_SCHEME" != "none" ]] || report "Docker references" 'docker-compose|docker compose|Dockerfile|DOCKER\.md|docker/entrypoint|host\.docker\.internal'
+  [[ "$USE_TUNNEL" == "1" ]] || report "tunnel references" 'tunnel|cloudflared|CF_ACCESS'
+  [[ "$DB_PROVIDER" != "postgresql" ]] || report "SQLite references" 'sqlite'
+  [[ "$DB_PROVIDER" != "sqlite" ]] || report "PostgreSQL references" 'postgres|adapter-pg'
+  return "$problems"
+}
+
 # ── Validate tools ────────────────────────────────────────────────────────────
 
-for cmd in git pnpm sed find cp; do
+for cmd in git pnpm node sed find cp awk grep; do
   command -v "$cmd" >/dev/null 2>&1 || error "'$cmd' is required but not installed."
 done
 
@@ -232,6 +327,9 @@ FLAG_PNPM=""
 FLAG_NODE=""
 FLAG_DB=""
 FLAG_DATABASE_URL=""
+FLAG_TUNNEL=""
+FLAG_TUNNEL_HOSTNAME=""
+FLAG_TUNNEL_PORT=""
 FLAG_APP_PORT=""
 FLAG_API_PORT=""
 FLAG_DEPLOY=""
@@ -249,6 +347,10 @@ while [[ $# -gt 0 ]]; do
     --node)          require_flag_value "$@"; FLAG_NODE="$2"; shift 2 ;;
     --db)            require_flag_value "$@"; FLAG_DB="$2"; shift 2 ;;
     --database-url)  require_flag_value "$@"; FLAG_DATABASE_URL="$2"; shift 2 ;;
+    --tunnel)        FLAG_TUNNEL="Y"; shift ;;
+    --no-tunnel)     FLAG_TUNNEL="n"; shift ;;
+    --tunnel-hostname) require_flag_value "$@"; FLAG_TUNNEL_HOSTNAME="$2"; FLAG_TUNNEL="Y"; shift 2 ;;
+    --tunnel-port)   require_flag_value "$@"; FLAG_TUNNEL_PORT="$2"; shift 2 ;;
     --app-port)      require_flag_value "$@"; FLAG_APP_PORT="$2"; shift 2 ;;
     --api-port)      require_flag_value "$@"; FLAG_API_PORT="$2"; shift 2 ;;
     --deploy)        require_flag_value "$@"; FLAG_DEPLOY="$2"; shift 2 ;;
@@ -334,13 +436,30 @@ APP_PORT=""
 API_PORT=""
 DB_PROVIDER=""
 DATABASE_URL=""
+USE_TUNNEL=0
+DB_TUNNEL_HOSTNAME=""
+DB_TUNNEL_PORT=""
+
+# Dev database through a Cloudflare Access tunnel. Postgres only. Sets USE_TUNNEL, DB_TUNNEL_*.
+resolve_tunnel() {
+  local answer
+  apply_yn answer "Develop against a database behind a Cloudflare Access tunnel?" "n" "$FLAG_TUNNEL"
+  [[ "$answer" =~ ^[Yy]$ ]] || return 0
+  USE_TUNNEL=1
+  apply_or_prompt DB_TUNNEL_HOSTNAME "Tunnel hostname (Cloudflare Access, e.g. db.example.com)" "" "$FLAG_TUNNEL_HOSTNAME"
+  valid_tunnel_hostname "$DB_TUNNEL_HOSTNAME" \
+    || error "Invalid tunnel hostname: $DB_TUNNEL_HOSTNAME (use the Access hostname, not an SSH alias)"
+  apply_or_prompt DB_TUNNEL_PORT "Local tunnel port" "5432" "$FLAG_TUNNEL_PORT"
+  valid_port "$DB_TUNNEL_PORT" || error "Invalid tunnel port: $DB_TUNNEL_PORT"
+}
 
 if [[ "$TEMPLATE" == "vite" ]]; then
   DB_PROVIDER="postgresql"
   apply_or_prompt APP_PORT "Frontend port" "5173" "$FLAG_APP_PORT"
   apply_or_prompt API_PORT "API port" "3001" "$FLAG_API_PORT"
+  resolve_tunnel
   apply_or_prompt DATABASE_URL "DATABASE_URL" \
-    "postgresql://postgres:password@127.0.0.1:5432/${PROJECT_NAME}" "$FLAG_DATABASE_URL"
+    "postgresql://postgres:password@127.0.0.1:${DB_TUNNEL_PORT:-5432}/${PROJECT_NAME}" "$FLAG_DATABASE_URL"
 elif [[ "$TEMPLATE" == "nextjs" ]]; then
   apply_or_prompt APP_PORT "App port" "3000" "$FLAG_APP_PORT"
 
@@ -358,6 +477,12 @@ elif [[ "$TEMPLATE" == "nextjs" ]]; then
     resolve_db "$DB_CHOICE"
   fi
 
+  if [[ "$DB_PROVIDER" == "postgresql" ]]; then
+    resolve_tunnel
+    DATABASE_URL="postgresql://postgres:password@127.0.0.1:${DB_TUNNEL_PORT:-5432}/${PROJECT_NAME}"
+  elif [[ -n "$FLAG_TUNNEL" && "$FLAG_TUNNEL" =~ ^[Yy]$ ]]; then
+    error "--tunnel needs PostgreSQL (--db postgres)"
+  fi
   apply_or_prompt DATABASE_URL "DATABASE_URL" "$DATABASE_URL" "$FLAG_DATABASE_URL"
 fi
 
@@ -416,6 +541,7 @@ echo "  Directory:      $TARGET_DIR"
 [[ -n "$APP_PORT" ]] && echo "  App port:       $APP_PORT"
 [[ -n "$API_PORT" ]] && echo "  API port:       $API_PORT"
 [[ -n "$DB_PROVIDER" ]] && echo "  DB provider:    $DB_PROVIDER"
+[[ "$USE_TUNNEL" -eq 1 ]] && echo "  DB tunnel:      $DB_TUNNEL_HOSTNAME (local port $DB_TUNNEL_PORT)"
 echo "  Deploy:         $DEPLOY_SCHEME_LABEL"
 [[ "$INCLUDE_CICD" =~ ^[Yy]$ ]] && echo "  CI runner:      $RUNNER_LABEL"
 echo "  Node version:   $NODE_VERSION"
@@ -451,11 +577,12 @@ if [[ "$DEPLOY_SCHEME" == "none" ]]; then
     "$TARGET_DIR/docs/DOCKER.md"
   rmdir "$TARGET_DIR/docs" 2>/dev/null || true
 elif [[ "$DEPLOY_SCHEME" == "hostinger" ]]; then
-  cp "$TARGET_DIR/docker-compose.hostinger.yml" "$TARGET_DIR/docker-compose.yml"
-  rm -f "$TARGET_DIR/docker-compose.override.yml"
+  mv "$TARGET_DIR/docker-compose.hostinger.yml" "$TARGET_DIR/docker-compose.yml"
+  rm -f "$TARGET_DIR/docker-compose.dokploy.yml" "$TARGET_DIR/docker-compose.override.yml"
   chmod +x "$TARGET_DIR/docker/entrypoint.sh"
 else
-  cp "$TARGET_DIR/docker-compose.dokploy.yml" "$TARGET_DIR/docker-compose.yml"
+  mv "$TARGET_DIR/docker-compose.dokploy.yml" "$TARGET_DIR/docker-compose.yml"
+  rm -f "$TARGET_DIR/docker-compose.hostinger.yml"
   chmod +x "$TARGET_DIR/docker/entrypoint.sh"
 fi
 
@@ -471,7 +598,61 @@ render "$TARGET_DIR" \
   "{{DATABASE_URL}}"  "$DATABASE_URL" \
   "{{APP_PORT}}"      "$APP_PORT" \
   "{{API_PORT}}"      "$API_PORT" \
-  "{{DEPLOY_SCHEME}}" "$DEPLOY_SCHEME_LABEL"
+  "{{DEPLOY_SCHEME}}" "$DEPLOY_SCHEME_LABEL" \
+  "{{DB_TUNNEL_HOSTNAME}}" "$DB_TUNNEL_HOSTNAME" \
+  "{{DB_TUNNEL_PORT}}" "$DB_TUNNEL_PORT"
+
+# ── Drop what the chosen options do not use ──────────────────────────────────
+
+if [[ "$TEMPLATE" != "cli" ]]; then
+  FEATURES=()
+  [[ "$DEPLOY_SCHEME" == "hostinger" ]] && FEATURES+=(hostinger)
+  [[ "$DEPLOY_SCHEME" == "docker-compose" ]] && FEATURES+=(dokploy)
+  [[ "$DEPLOY_SCHEME" != "none" ]] && FEATURES+=(docker)
+  [[ "$USE_TUNNEL" -eq 1 ]] && FEATURES+=(tunnel)
+  [[ "$DB_PROVIDER" == "sqlite" ]] && FEATURES+=(sqlite)
+  [[ "$DB_PROVIDER" == "postgresql" ]] && FEATURES+=(postgres)
+
+  info "Stripping unused options (kept: ${FEATURES[*]})"
+  strip_blocks "$TARGET_DIR" "${FEATURES[@]}"
+
+  if [[ "$USE_TUNNEL" -eq 1 ]]; then
+    if [[ "$TEMPLATE" == "vite" ]]; then
+      edit_package_json "$TARGET_DIR" \
+        'p.scripts["dev:all"] = "concurrently --kill-others-on-fail -n tunnel,web,server -c yellow,cyan,magenta \"pnpm dev:tunnel\" \"pnpm dev:web\" \"pnpm dev:server\"";'
+    else
+      edit_package_json "$TARGET_DIR" \
+        'p.scripts["dev:web"] = p.scripts.dev; p.scripts.dev = "concurrently --kill-others-on-fail -n tunnel,web -c yellow,cyan \"pnpm dev:tunnel\" \"pnpm dev:web\"";'
+    fi
+  else
+    rm -f "$TARGET_DIR/scripts/dev-tunnel.mjs"
+    edit_package_json "$TARGET_DIR" 'delete p.scripts["dev:tunnel"];'
+    if [[ "$TEMPLATE" == "nextjs" ]]; then
+      edit_package_json "$TARGET_DIR" 'delete p.devDependencies.concurrently;'
+    fi
+  fi
+
+  if [[ "$TEMPLATE" == "nextjs" ]]; then
+    if [[ "$DB_PROVIDER" == "sqlite" ]]; then
+      mv "$TARGET_DIR/lib/prisma.sqlite.ts" "$TARGET_DIR/lib/prisma.ts"
+      # @db.* native types are PostgreSQL-only; the SQLite provider rejects them.
+      sed -i.bak -E 's/ @db\.[A-Za-z]+(\([0-9, ]*\))?//' "$TARGET_DIR/prisma/schema.prisma"
+      rm -f "$TARGET_DIR/prisma/schema.prisma.bak"
+      edit_package_json "$TARGET_DIR" \
+        'delete p.dependencies["@prisma/adapter-pg"]; delete p.dependencies.pg; delete p.devDependencies["@types/pg"];'
+    else
+      rm -f "$TARGET_DIR/lib/prisma.sqlite.ts"
+      edit_package_json "$TARGET_DIR" \
+        'delete p.dependencies["@prisma/adapter-better-sqlite3"]; delete p.devDependencies["@types/better-sqlite3"];'
+      if [[ "$DEPLOY_SCHEME" != "none" ]]; then
+        sed -i.bak 's|\${DATABASE_URL:-file:/data/app.db}|\${DATABASE_URL}|' "$TARGET_DIR/docker-compose.yml"
+        rm -f "$TARGET_DIR/docker-compose.yml.bak"
+      fi
+    fi
+  fi
+
+  check_leftovers "$TARGET_DIR" || error "Scaffold left references to options you did not choose (see above)"
+fi
 
 # ── CI/CD workflows ────────────────────────────────────────────────────────────
 
@@ -510,7 +691,9 @@ fi
 if [[ "$TEMPLATE" == "vite" || "$TEMPLATE" == "nextjs" ]]; then
   cp "$TARGET_DIR/.env.vars.example" "$TARGET_DIR/.env.vars"
   cp "$TARGET_DIR/.env.secrets.example" "$TARGET_DIR/.env.secrets"
-  info "Created .env.vars and .env.secrets from examples"
+  fill_blank_secret "$TARGET_DIR/.env.secrets" SESSION_SECRET
+  fill_blank_secret "$TARGET_DIR/.env.secrets" NEXTAUTH_SECRET
+  info "Created .env.vars and .env.secrets from examples (generated session secrets)"
 fi
 
 # ── Git init ───────────────────────────────────────────────────────────────────
@@ -521,7 +704,13 @@ git -C "$TARGET_DIR" init
 if [[ "$BUMP_DEPS" =~ ^[Yy]$ ]]; then
   info "Bumping dependencies to npm latest"
   if ( cd "$TARGET_DIR" && pnpm update --latest ); then
-    success "package.json and pnpm-lock.yaml now use current npm latest"
+    if [[ "$TEMPLATE" != "cli" ]]; then
+      # The `prisma` CLI dist-tag can run ahead of @prisma/client (pre-release major). Pin it to the client.
+      edit_package_json "$TARGET_DIR" \
+        'p.devDependencies.prisma = p.dependencies["@prisma/client"];'
+      ( cd "$TARGET_DIR" && pnpm install ) || warn "pnpm install after pinning prisma failed."
+    fi
+    success "package.json and pnpm-lock.yaml now use current npm latest (prisma pinned to @prisma/client)"
   else
     warn "Bump failed (offline or registry error). Keeping template pins."
     warn "Later: cd ${TARGET_DIR} && pnpm update --latest"
@@ -586,6 +775,13 @@ elif [[ "$TEMPLATE" == "nextjs" ]]; then
   echo "    http://localhost:${APP_PORT}/api/auth/callback/google"
 fi
 
+if [[ "$USE_TUNNEL" -eq 1 ]]; then
+  echo ""
+  echo "  DB tunnel: set CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET in .env.secrets,"
+  echo "             set DATABASE_URL (user, password), install cloudflared, then pnpm env:merge."
+  echo "             Skip 'createdb': the database already exists behind ${DB_TUNNEL_HOSTNAME}."
+fi
+
 if [[ "$RUNNER" == "self-hosted" && "$INCLUDE_CICD" =~ ^[Yy]$ ]]; then
   echo ""
   echo "  Self-hosted runner: register one for this repo BEFORE the first push"
@@ -604,3 +800,11 @@ elif [[ "$DEPLOY_SCHEME" == "docker-compose" ]]; then
   echo "  Dokploy/Coolify: point at this repo, compose path docker-compose.yml, port 8080"
 fi
 echo ""
+
+# One-line machine-readable summary for agents and scripts.
+node -e '
+  const [dir, template, name, db, deploy, tunnel, host, ci] = process.argv.slice(1);
+  console.log("scaffold-result: " + JSON.stringify({
+    dir, template, name, db: db || null, deploy, tunnel: tunnel === "1" ? host : null, ci: ci === "Y",
+  }));
+' "$TARGET_DIR" "$TEMPLATE" "$PROJECT_NAME" "$DB_PROVIDER" "$DEPLOY_SCHEME" "$USE_TUNNEL" "$DB_TUNNEL_HOSTNAME" "$([[ "$INCLUDE_CICD" =~ ^[Yy]$ ]] && echo Y || echo n)"

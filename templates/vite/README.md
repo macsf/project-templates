@@ -37,41 +37,37 @@ pnpm dev:all
 Frontend: http://localhost:{{APP_PORT}}
 API: http://localhost:{{API_PORT}}
 
-## Local database over an SSH tunnel
+<!-- @if tunnel -->
+## Local database over a Cloudflare Access tunnel
 
-Production Postgres runs natively on the VPS and is not exposed publicly (port 5432 stays closed).
-To use that server (or a dev copy of it) from your machine, forward a local port over SSH.
+The development Postgres is not exposed publicly. `pnpm dev:tunnel` forwards a local port to it
+through Cloudflare Access (needs the `cloudflared` binary on PATH).
 
-1. Add a host alias to your own `~/.ssh/config` (example values, use your VPS and a free local port):
-
-```
-Host postgres-dev
-  HostName <vps-host-or-ip>
-  User <ssh-user>
-  IdentityFile ~/.ssh/<key>
-  LocalForward 5433 127.0.0.1:5432
-```
-
-2. Open the tunnel (idempotent: it does nothing if the port is already listening):
-
-```bash
-pnpm dev:tunnel   # keep it running in its own terminal
-```
-
-3. Point `DATABASE_URL` in `.env.secrets` at the forwarded port, then `pnpm env:merge`:
+1. Set the tunnel in `.env.vars` and `.env.secrets`, then `pnpm env:merge`:
 
 ```
-DATABASE_URL=postgresql://USER:PASSWORD@127.0.0.1:5433/{{PROJECT_NAME}}?sslmode=disable
+# .env.vars
+DB_TUNNEL_HOSTNAME=<cloudflare-access-hostname>   # a hostname such as db.example.com, not an SSH alias
+DB_TUNNEL_PORT=5432                               # local port
+
+# .env.secrets
+CF_ACCESS_CLIENT_ID=<service-token-id>
+CF_ACCESS_CLIENT_SECRET=<service-token-secret>
+DATABASE_URL=postgresql://USER:PASSWORD@127.0.0.1:5432/{{PROJECT_NAME}}
 ```
 
-The script is `package.json` `dev:tunnel`. Start it before `pnpm dev:all`. It is not part of `dev:all`, so projects without a tunnel are unaffected.
+2. `pnpm dev:all` starts the tunnel together with the web and API servers. `pnpm dev:tunnel` opens only the tunnel.
+
+The script is `scripts/dev-tunnel.mjs`. It does nothing if the local port is already listening.
 
 Rules:
 
-- Use a separate dev database and role, never the production one, when running `prisma:migrate`.
-- Keep the tunnel bound to `127.0.0.1` (the default). Never forward to `0.0.0.0`.
-- No VPS? Run a local Postgres instead (`createdb {{PROJECT_NAME}}`) and keep port 5432 in `DATABASE_URL`.
+- Use a separate dev database and role, never production, when running `prisma:migrate`.
+- `prisma migrate dev` needs a role with `CREATEDB` (it creates a shadow database). Ask your DB admin.
+- The tunnel binds to `127.0.0.1` only. Never forward to `0.0.0.0`.
+- Self-signed server certificate: keep the default `sslmode` handling in `lib/prisma.ts` (encrypt without verifying).
 
+<!-- @endif -->
 ## Commands
 
 | Command                  | Description                        |
@@ -91,14 +87,17 @@ Rules:
 
 GitHub import: `.env.vars.example` (`gh variable set -f`) and `.env.secrets.example` (`gh secret set -f`), environment `deploy`. Local: fill `.env.vars` + `.env.secrets`, then `pnpm env:merge`.
 
+<!-- @if docker -->
 ## Production
 
 The Express server serves the built Vite frontend as static files when `NODE_ENV=production`.
 
-Docker only. Two schemes: Hostinger (GHCR + Traefik) or Dokploy/Coolify (platform builds Compose). See [`docs/DOCKER.md`](docs/DOCKER.md).
+Docker only ({{DEPLOY_SCHEME}}). See [`docs/DOCKER.md`](docs/DOCKER.md).
 
 ```bash
 pnpm prisma:migrate    # commit migration files before the first deploy
 docker compose build && docker compose up -d
 curl -s http://127.0.0.1:8080/api/health
 ```
+
+<!-- @endif -->

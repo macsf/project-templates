@@ -27,7 +27,12 @@ workflow-templates/   # Git submodule (macsf/workflow-templates)
 - Leave GitHub / Docker-metadata expressions alone (`${{ github.sha }}`, `{{is_default_branch}}`).
 
 Key vars: `{{PROJECT_NAME}}`, `{{PROJECT_TITLE}}`, `{{PNPM_VERSION}}`, `{{NODE_VERSION}}`,
-`{{DB_PROVIDER}}`, `{{DATABASE_URL}}`, `{{APP_PORT}}`, `{{API_PORT}}`, `{{DEPLOY_SCHEME}}`.
+`{{DB_PROVIDER}}`, `{{DATABASE_URL}}`, `{{APP_PORT}}`, `{{API_PORT}}`, `{{DEPLOY_SCHEME}}`,
+`{{DB_TUNNEL_HOSTNAME}}`, `{{DB_TUNNEL_PORT}}`.
+
+## Option blocks
+
+Text that only applies to one option sits between `@if <feature>` / `@endif` marker lines (comment prefix `#`, `//`, or `<!-- -->`). `scaffold.sh` `strip_blocks` removes blocks for options not chosen. Features: `hostinger`, `dokploy`, `docker`, `tunnel`, `sqlite`, `postgres` (`!feature` inverts). After stripping, `check_leftovers` fails the scaffold if Hostinger, Dokploy, tunnel, SQLite or PostgreSQL text remains for an option not chosen. New option-specific text needs a marker block or the gate fails. Do not add markers to JSON: use `edit_package_json`.
 
 ## File naming
 
@@ -83,6 +88,9 @@ Do not add a PM2 / DigitalOcean tarball deploy. That path is retired.
 - Never commit secrets or `.env` files.
 - Husky pre-commit: `lint-staged` then `pnpm typecheck`.
 - Conventional commits. Hostinger deploys on any push to `main` unless every commit is `chore` or says `[skip deploy]`.
+- Prisma 7: `prisma.config.ts` holds the datasource URL (no `url` in `schema.prisma`), `PrismaClient` needs a driver adapter. `pg` treats `sslmode=prefer|require` like verify-full, so `resolveConnection` in `prisma.ts` maps sslmode to an explicit `ssl` option. Never let `pnpm update --latest` move `prisma` ahead of `@prisma/client` (its npm `latest` tag can be a pre-release major); `scaffold.sh` re-pins it.
+- TypeScript 7: `typescript` is an alias of `@typescript/typescript6` (typescript-eslint and Next load the TS API), `typescript7` provides the `tsc` binary. TS 6+ no longer auto-includes `@types/*`: list `types` in tsconfig when a template needs them.
+- Dev DB tunnel: `scripts/dev-tunnel.mjs` reads `DB_TUNNEL_HOSTNAME` / `DB_TUNNEL_PORT` / `CF_ACCESS_*` from env. Never hard-code a hostname.
 - Version bump: by hand in `package.json`, one `release: vX.Y.Z` commit on `main` right before `git push` (never `chore:`, the gate skips it).
 - Every template ships `.husky/commit-msg` (strips `Co-authored-by`).
 
