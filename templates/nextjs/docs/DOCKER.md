@@ -111,11 +111,12 @@ The platform clones the repo and builds `Dockerfile`. GitHub Actions only runs C
 1. Create a Compose service, compose path `docker-compose.yml`, branch `main`.
 2. Set secrets and variables in the Environment tab (same names as `.env.secrets.example` / `.env.vars.example`).
 3. Domains tab: service `web`, container port `8080`, HTTPS on.
+4. If using a GitHub webhook to trigger deploys, set its content type to `application/json` in GitHub.
 <!-- @if sqlite -->
-4. SQLite must use the named volume `{{PROJECT_NAME}}-data`. Do not bind-mount
+5. SQLite must use the named volume `{{PROJECT_NAME}}-data`. Do not bind-mount
    `./data` on Dokploy (it recreates the compose directory every deploy).
 <!-- @endif -->
-5. Local: `DATA_DIR=./data docker compose up -d` (override publishes 8080).
+6. Local: `DATA_DIR=./data docker compose up -d` (override publishes 8080).
 
 <!-- @endif -->
 ## Local smoke

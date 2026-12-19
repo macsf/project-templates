@@ -109,8 +109,9 @@ The platform clones the repo and builds `Dockerfile`. GitHub Actions only runs C
 1. Create a Compose service, compose path `docker-compose.yml`, branch `main`.
 2. Set secrets and variables in the Environment tab (same names as `.env.secrets.example` / `.env.vars.example`).
 3. Domains tab: service `web`, container port `8080`, HTTPS on.
-4. `DATABASE_URL` must use a hostname reachable from the container (not `localhost`).
-5. Local: `docker compose up --build` (override publishes 8080).
+4. If using a GitHub webhook to trigger deploys, set its content type to `application/json` in GitHub.
+5. `DATABASE_URL` must use a hostname reachable from the container (not `localhost`).
+6. Local: `docker compose up --build` (override publishes 8080).
 
 <!-- @endif -->
 ## Local smoke
