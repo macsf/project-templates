@@ -1,8 +1,9 @@
 # Docker
 
-Two production schemes. This project was scaffolded for **{{DEPLOY_SCHEME}}**.
-Swap `docker-compose.yml` if you change hosts. Do not mix Traefik labels with a
-platform that injects its own.
+This project was scaffolded for **{{DEPLOY_SCHEME}}**.
+<!-- @if hostinger -->
+The Compose file carries Traefik labels. Do not add them to a platform that injects its own.
+<!-- @endif -->
 
 Local day-to-day work stays on the host (`pnpm dev`). Docker is for smoke tests
 and production.
@@ -12,15 +13,19 @@ and production.
 | Path | Role |
 | --- | --- |
 | `Dockerfile` | Multi-stage Node {{NODE_VERSION}} build; migrate-then-serve |
-| `docker-compose.yml` | Active production Compose file |
-| `docker-compose.hostinger.yml` | Hostinger + Traefik (GHCR pull, loopback ports, labels) |
-| `docker-compose.dokploy.yml` | Dokploy / Coolify / generic (build, expose, named volume) |
+<!-- @if hostinger -->
+| `docker-compose.yml` | Production Compose file: Hostinger + Traefik (GHCR pull, loopback ports, labels) |
+<!-- @endif -->
+<!-- @if dokploy -->
+| `docker-compose.yml` | Production Compose file: Dokploy / Coolify / generic (build, expose) |
 | `docker-compose.override.yml` | Local ports (`127.0.0.1:8080`). Not used by Dokploy/Coolify |
+<!-- @endif -->
 | `docker/entrypoint.sh` | `HOST_UID`/`HOST_GID` drop, then `prisma migrate deploy` unless `RUN_MIGRATIONS=false` |
 | `.dockerignore` | Keeps context small; never bakes `.env` |
 
 Container port is always **8080**. The app image does not run a database.
 
+<!-- @if postgres -->
 With PostgreSQL, it stays **external** (installed on the VPS host). Never start a database
 container in this stack. Containers reach it over TCP with scram auth through
 `host.docker.internal` (`extra_hosts: host-gateway`). Do not use a unix socket:
@@ -33,7 +38,9 @@ On the VPS:
 - `DATABASE_URL=postgresql://USER:PASSWORD@host.docker.internal:5432/<db>?sslmode=disable`
   (URL-encode special characters in the password; never expose 5432 publicly)
 
+<!-- @endif -->
 
+<!-- @if hostinger -->
 ## Hostinger
 
 GitHub Actions builds `ghcr.io/<owner>/<repo>:<sha>` and `:latest`, then
@@ -64,8 +71,10 @@ Three credentials, easy to mix up:
 Hostinger `project-name` must be at least 3 characters (use `{{PROJECT_NAME}}`).
 Compose **pulls** `APP_IMAGE`. There is no `build:` key. Publish on `127.0.0.1` only.
 
+<!-- @if sqlite -->
 SQLite bind-mount `./data` lands at `/docker/{{PROJECT_NAME}}/data/` on the VPS.
 
+<!-- @endif -->
 Import from the split env files (fill in, drop blank lines):
 
 ```bash
@@ -93,6 +102,8 @@ rm /tmp/{{PROJECT_NAME}}.vars /tmp/{{PROJECT_NAME}}.secrets
 | Variable | `ALLOWED_GOOGLE_DOMAIN` | Optional login domain restriction |
 | Secret | `ALLOWED_USERS` | Optional email allow list |
 
+<!-- @endif -->
+<!-- @if dokploy -->
 ## Dokploy / Coolify / generic Compose
 
 The platform clones the repo and builds `Dockerfile`. GitHub Actions only runs CI.
@@ -100,10 +111,13 @@ The platform clones the repo and builds `Dockerfile`. GitHub Actions only runs C
 1. Create a Compose service, compose path `docker-compose.yml`, branch `main`.
 2. Set secrets and variables in the Environment tab (same names as `.env.secrets.example` / `.env.vars.example`).
 3. Domains tab: service `web`, container port `8080`, HTTPS on.
+<!-- @if sqlite -->
 4. SQLite must use the named volume `{{PROJECT_NAME}}-data`. Do not bind-mount
    `./data` on Dokploy (it recreates the compose directory every deploy).
+<!-- @endif -->
 5. Local: `DATA_DIR=./data docker compose up -d` (override publishes 8080).
 
+<!-- @endif -->
 ## Local smoke
 
 ```bash
@@ -115,13 +129,15 @@ docker compose up -d
 curl -s http://127.0.0.1:8080/api/health
 ```
 
+<!-- @if hostinger -->
 Hostinger compose locally:
 
 ```bash
 docker build -t {{PROJECT_NAME}}:local .
-APP_IMAGE={{PROJECT_NAME}}:local docker compose -f docker-compose.hostinger.yml up
+APP_IMAGE={{PROJECT_NAME}}:local docker compose up
 ```
 
+<!-- @endif -->
 ## Entrypoint
 
 Starts as root, drops to `HOST_UID`:`HOST_GID` when those are non-zero, chowns
@@ -130,6 +146,8 @@ before the first deploy or the container will exit.
 
 ## Out of scope
 
+<!-- @if postgres -->
 - PostgreSQL inside Compose
+<!-- @endif -->
 - Docker required for local `pnpm` development
 - pm2 inside the container

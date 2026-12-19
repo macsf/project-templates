@@ -11,8 +11,8 @@ const envSchema = z.object({
   ALLOWED_EMAILS: z.string().optional(),
   DEV_BYPASS_AUTH: z
     .string()
-    .transform((v) => v === "true")
-    .default("false"),
+    .default("false")
+    .transform((v) => v === "true"),
   DEV_USER_EMAIL: z.string().optional(),
   DEV_USER_NAME: z.string().optional(),
 });

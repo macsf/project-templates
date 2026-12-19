@@ -20,13 +20,22 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # Skip lifecycle scripts: postinstall runs `prisma generate`, schema is copied later.
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm install --frozen-lockfile --ignore-scripts
+# @if sqlite
+# Lifecycle scripts are skipped above: fetch the better-sqlite3 prebuilt binary explicitly.
+RUN pnpm rebuild better-sqlite3
+# @endif
 
 FROM deps AS build
 RUN mkdir -p public
 COPY . .
-# prisma.config / generate need DB_* even when not connecting. Placeholders only.
-ENV DATABASE_URL="file:./dev.db" \
-    NEXT_TELEMETRY_DISABLED=1 \
+# Build-time placeholder only: the real DATABASE_URL arrives at runtime.
+# @if sqlite
+ENV DATABASE_URL="file:./dev.db"
+# @endif
+# @if postgres
+ENV DATABASE_URL="postgresql://build:build@127.0.0.1:5432/build"
+# @endif
+ENV NEXT_TELEMETRY_DISABLED=1 \
     NODE_ENV=production
 RUN pnpm exec prisma generate \
   && pnpm exec next build
@@ -51,6 +60,7 @@ COPY --from=build /app/.next ./.next
 COPY --from=build /app/public ./public
 COPY --from=build /app/next.config.ts ./
 COPY --from=build /app/prisma ./prisma
+COPY --from=build /app/prisma.config.ts ./
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 

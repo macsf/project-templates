@@ -1,12 +1,14 @@
 # Docker
 
-Two production schemes. This project was scaffolded for **{{DEPLOY_SCHEME}}**.
-Swap `docker-compose.yml` if you change hosts. Do not mix Traefik labels with a
-platform that injects its own.
+This project was scaffolded for **{{DEPLOY_SCHEME}}**.
+<!-- @if hostinger -->
+The Compose file carries Traefik labels. Do not add them to a platform that injects its own.
+<!-- @endif -->
 
 Local day-to-day work stays on the host (`pnpm dev:all`). Docker is for smoke
 tests and production. Express serves the Vite `dist/` SPA and `/api/*`.
 
+<!-- @if hostinger -->
 PostgreSQL stays **external** (installed on the VPS host). Never start a database
 container in this stack. Containers reach it over TCP with scram auth through
 `host.docker.internal` (`extra_hosts: host-gateway`). Do not use a unix socket:
@@ -19,21 +21,26 @@ On the VPS:
 - `DATABASE_URL=postgresql://USER:PASSWORD@host.docker.internal:5432/<db>?sslmode=disable`
   (URL-encode special characters in the password; never expose 5432 publicly)
 
+<!-- @endif -->
 ## Layout
 
 | Path | Role |
 | --- | --- |
 | `Dockerfile` | Multi-stage Node {{NODE_VERSION}} build; migrate-then-serve |
-| `docker-compose.yml` | Active production Compose file |
-| `docker-compose.hostinger.yml` | Hostinger + Traefik (GHCR pull, loopback ports, labels) |
-| `docker-compose.dokploy.yml` | Dokploy / Coolify / generic (build, expose) |
+<!-- @if hostinger -->
+| `docker-compose.yml` | Production Compose file: Hostinger + Traefik (GHCR pull, loopback ports, labels) |
+<!-- @endif -->
+<!-- @if dokploy -->
+| `docker-compose.yml` | Production Compose file: Dokploy / Coolify / generic (build, expose) |
 | `docker-compose.override.yml` | Local ports (`127.0.0.1:8080`). Not used by Dokploy/Coolify |
+<!-- @endif -->
 | `docker/entrypoint.sh` | `HOST_UID`/`HOST_GID` drop, then `prisma migrate deploy` unless `RUN_MIGRATIONS=false` |
 | `.dockerignore` | Keeps context small; never bakes `.env` |
 
 Container port is always **8080**. `VITE_*` values are Docker build-args (baked
 into the SPA). Use `VITE_API_BASE_URL=/api` so the UI talks same-origin.
 
+<!-- @if hostinger -->
 ## Hostinger
 
 GitHub Actions builds `ghcr.io/<owner>/<repo>:<sha>` and `:latest`, then
@@ -93,6 +100,8 @@ rm /tmp/{{PROJECT_NAME}}.vars /tmp/{{PROJECT_NAME}}.secrets
 
 `DEV_BYPASS_AUTH` is forced `false` in Compose.
 
+<!-- @endif -->
+<!-- @if dokploy -->
 ## Dokploy / Coolify / generic Compose
 
 The platform clones the repo and builds `Dockerfile`. GitHub Actions only runs CI.
@@ -103,6 +112,7 @@ The platform clones the repo and builds `Dockerfile`. GitHub Actions only runs C
 4. `DATABASE_URL` must use a hostname reachable from the container (not `localhost`).
 5. Local: `docker compose up --build` (override publishes 8080).
 
+<!-- @endif -->
 ## Local smoke
 
 ```bash
@@ -113,13 +123,15 @@ docker compose up -d
 curl -s http://127.0.0.1:8080/api/health
 ```
 
+<!-- @if hostinger -->
 Hostinger compose locally:
 
 ```bash
 docker build -t {{PROJECT_NAME}}:local --build-arg VITE_API_BASE_URL=/api .
-APP_IMAGE={{PROJECT_NAME}}:local docker compose -f docker-compose.hostinger.yml up
+APP_IMAGE={{PROJECT_NAME}}:local docker compose up
 ```
 
+<!-- @endif -->
 ## Entrypoint
 
 Starts as root, drops to `HOST_UID`:`HOST_GID` when those are non-zero, runs

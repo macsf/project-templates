@@ -29,7 +29,9 @@
 | `components/auth/SignInButton.tsx` | Google sign-in button |
 | `components/theme-provider.tsx` | ThemeProvider (dark mode) |
 | `next.config.ts` | Next.js config |
-| `docs/DOCKER.md` | Hostinger vs Dokploy/Coolify |
+<!-- @if docker -->
+| `docs/DOCKER.md` | Docker deploy notes ({{DEPLOY_SCHEME}}) |
+<!-- @endif -->
 
 ## Commands
 
@@ -146,8 +148,12 @@ Access control (see `lib/auth.ts`):
 - Branch off `main` (`feat/...`, `fix/...`, `chore/...`). Do not commit to `main` directly.
 - Conventional commits (`feat:`, `fix:`, `chore:`, `style:`, `release:`). No co-author lines.
 - Pre-commit (`.husky/pre-commit`) runs `lint-staged` then `pnpm typecheck`. Keep both clean.
-- Deploy with Docker (Hostinger or Dokploy/Coolify). See `docs/DOCKER.md`. No pm2.
+<!-- @if docker -->
+- Deploy with Docker ({{DEPLOY_SCHEME}}). See `docs/DOCKER.md`. No pm2.
+<!-- @endif -->
+<!-- @if hostinger -->
 - Hostinger: a push to `main` deploys unless every commit in it is `chore` or any commit says `[skip deploy]`. `workflow_dispatch` always deploys.
+<!-- @endif -->
 - Version bump: versions live in `package.json`, bumped by hand. One `release: vX.Y.Z` commit (touches only `version`), made on `main` after merging the feature branch and right before `git push`, so one push is one deploy. Never `chore:` for a bump (the gate skips it). `feat` is minor, `fix` is patch, breaking is major.
 - `.husky/commit-msg` strips `Co-authored-by` lines.
 - Local container: `docker compose build && docker compose up -d` (http://127.0.0.1:8080).

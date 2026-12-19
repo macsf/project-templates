@@ -4,7 +4,6 @@ generator client {
 
 datasource db {
   provider = "{{DB_PROVIDER}}"
-  url      = env("DATABASE_URL")
 }
 
 model Account {
