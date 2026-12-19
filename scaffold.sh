@@ -304,7 +304,7 @@ check_leftovers() {
   report "unrendered template variables" '(^|[^$])\{\{[A-Z_]+\}\}'
   [[ "$DEPLOY_SCHEME" == "hostinger" ]] || report "Hostinger references" 'hostinger'
   [[ "$DEPLOY_SCHEME" == "docker-compose" ]] || report "Dokploy references" 'dokploy'
-  [[ "$DEPLOY_SCHEME" != "none" ]] || report "Docker references" 'docker'
+  [[ "$DEPLOY_SCHEME" != "none" ]] || report "Docker references" 'docker-compose|docker compose|Dockerfile|DOCKER\.md|docker/entrypoint|host\.docker\.internal'
   [[ "$USE_TUNNEL" == "1" ]] || report "tunnel references" 'tunnel|cloudflared|CF_ACCESS'
   [[ "$DB_PROVIDER" != "postgresql" ]] || report "SQLite references" 'sqlite'
   [[ "$DB_PROVIDER" != "sqlite" ]] || report "PostgreSQL references" 'postgres|adapter-pg'

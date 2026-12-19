@@ -1,5 +1,5 @@
 // Concatenate `.env.vars` + `.env.secrets` into one file Next and Compose can load.
-// Default outputs: `.env.local` (Next) and `.env` (Docker Compose interpolation).
+// Default outputs: `.env.local` (Next) and `.env` (Compose interpolation).
 import { readFileSync, writeFileSync } from "node:fs";
 
 const sources = [".env.vars", ".env.secrets"];

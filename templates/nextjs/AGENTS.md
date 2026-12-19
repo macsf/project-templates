@@ -23,7 +23,8 @@
 | `app/auth/signin/page.tsx` | Custom sign-in page |
 | `app/auth/error/page.tsx` | Auth error page |
 | `lib/auth.ts` | NextAuth options + callbacks |
-| `lib/prisma.ts` | Prisma singleton |
+| `lib/prisma.ts` | Prisma singleton (driver adapter, lazy so `next build` needs no DATABASE_URL) |
+| `prisma.config.ts` | Prisma 7 CLI config (datasource URL, migrations path) |
 | `lib/utils.ts` | cn() utility |
 | `prisma/schema.prisma` | DB schema (User, Account, Session) |
 | `components/auth/SignInButton.tsx` | Google sign-in button |
@@ -37,6 +38,9 @@
 
 ```bash
 pnpm dev              # Start dev server
+# @if tunnel
+pnpm dev:tunnel       # Only the Cloudflare Access DB tunnel (also started by dev)
+# @endif
 pnpm build            # Production build (prisma generate + next build)
 pnpm start            # Start production server
 pnpm typecheck        # TypeScript check
@@ -156,4 +160,6 @@ Access control (see `lib/auth.ts`):
 <!-- @endif -->
 - Version bump: versions live in `package.json`, bumped by hand. One `release: vX.Y.Z` commit (touches only `version`), made on `main` after merging the feature branch and right before `git push`, so one push is one deploy. Never `chore:` for a bump (the gate skips it). `feat` is minor, `fix` is patch, breaking is major.
 - `.husky/commit-msg` strips `Co-authored-by` lines.
+<!-- @if docker -->
 - Local container: `docker compose build && docker compose up -d` (http://127.0.0.1:8080).
+<!-- @endif -->
