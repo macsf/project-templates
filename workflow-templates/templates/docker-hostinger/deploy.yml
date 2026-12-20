@@ -1,0 +1,174 @@
+name: Deploy (Hostinger)
+
+# Push to main (matching paths) deploys unless a commit in the push contains
+# "[skip deploy]" or every commit in the push is a `chore` commit.
+# See .github/scripts/deploy-gate.sh. CI must pass first.
+# workflow_dispatch skips the subject check, still runs CI, and only works from main.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "app/**"
+      - "server/**"
+      - "lib/**"
+      - "components/**"
+      - "prisma/**"
+      - "db/**"
+      - "scripts/db-migrate.mjs"
+      - "scripts/lib/**"
+      - "public/**"
+      - "docker/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "next.config.*"
+      - "vite.config.*"
+      - "tsconfig*.json"
+      - "Dockerfile"
+      - "docker-compose.yml"
+      - ".dockerignore"
+      - ".github/workflows/deploy.yml"
+      - ".github/scripts/deploy-gate.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: {{PROJECT_NAME}}-prod
+  # Queue behind a running deploy instead of killing it mid-update.
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  skip-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      skip_deploy: ${{ steps.out.outputs.skip_deploy }}
+      image_prefix: ${{ steps.prefix.outputs.image_prefix }}
+    steps:
+      - name: Require main
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Deploys only run from main (got $GITHUB_REF)"
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - id: out
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: bash .github/scripts/deploy-gate.sh >> "$GITHUB_OUTPUT"
+
+      - name: Lowercase image prefix (GHCR requires lowercase)
+        id: prefix
+        run: echo "image_prefix=ghcr.io/$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')/${{ github.event.repository.name }}" >> "$GITHUB_OUTPUT"
+
+  validate:
+    needs: skip-check
+    if: needs.skip-check.outputs.skip_deploy != 'true'
+    uses: ./.github/workflows/ci.yml
+
+  build-and-push:
+    needs: skip-check
+    if: >-
+      ${{ !cancelled()
+      && needs.skip-check.result == 'success'
+      && needs.skip-check.outputs.skip_deploy != 'true' }}
+    name: Build and push candidate image
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: deploy
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push candidate
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: ${{ needs.skip-check.outputs.image_prefix }}:candidate-${{ github.sha }}-${{ github.run_id }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            VITE_GOOGLE_CLIENT_ID=${{ vars.VITE_GOOGLE_CLIENT_ID || secrets.VITE_GOOGLE_CLIENT_ID }}
+            VITE_API_BASE_URL=${{ vars.VITE_API_BASE_URL || '/api' }}
+
+  deploy:
+    name: Deploy to Hostinger VPS
+    needs: [skip-check, validate, build-and-push]
+    if: >-
+      ${{ !cancelled()
+      && needs.skip-check.outputs.skip_deploy != 'true'
+      && needs.validate.result == 'success'
+      && needs.build-and-push.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: deploy
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Promote validated image
+        env:
+          IMAGE: ${{ needs.skip-check.outputs.image_prefix }}
+          CANDIDATE: candidate-${{ github.sha }}-${{ github.run_id }}
+        run: docker buildx imagetools create --tag "$IMAGE:${{ github.sha }}" --tag "$IMAGE:latest" "$IMAGE:$CANDIDATE"
+
+      - name: Deploy Compose stack
+        uses: hostinger/deploy-on-vps@b0868cec74bfa63af6bfa7bdb0dfee2f9bef13ea # v2
+        with:
+          api-key: ${{ secrets.HOSTINGER_API_KEY }}
+          virtual-machine: ${{ vars.HOSTINGER_VM_ID }}
+          # Hostinger rejects project names shorter than 3 characters.
+          project-name: {{PROJECT_NAME}}
+          docker-compose-path: docker-compose.yml
+          environment-variables: |
+            APP_IMAGE=${{ needs.skip-check.outputs.image_prefix }}:${{ github.sha }}
+            NODE_ENV=production
+            PORT=${{ vars.PORT || 8080 }}
+            HOST_UID=${{ vars.HOST_UID || 0 }}
+            HOST_GID=${{ vars.HOST_GID || 0 }}
+            TRAEFIK_ENABLE=true
+            TRAEFIK_HOST=${{ vars.TRAEFIK_HOST }}
+            TRAEFIK_ROUTER=${{ vars.TRAEFIK_ROUTER || '{{PROJECT_NAME}}' }}
+            TRAEFIK_ENTRYPOINT=${{ vars.TRAEFIK_ENTRYPOINT || 'websecure' }}
+            TRAEFIK_CERTRESOLVER=${{ vars.TRAEFIK_CERTRESOLVER || 'letsencrypt' }}
+            DATABASE_URL=${{ secrets.DATABASE_URL }}
+            NEXTAUTH_SECRET=${{ secrets.NEXTAUTH_SECRET }}
+            NEXTAUTH_URL=https://${{ vars.TRAEFIK_HOST }}
+            SESSION_SECRET=${{ secrets.SESSION_SECRET }}
+            FRONTEND_URL=https://${{ vars.TRAEFIK_HOST }}
+            GOOGLE_CLIENT_ID=${{ vars.GOOGLE_CLIENT_ID || secrets.GOOGLE_CLIENT_ID }}
+            GOOGLE_CLIENT_SECRET=${{ secrets.GOOGLE_CLIENT_SECRET }}
+            ALLOWED_EMAILS=${{ secrets.ALLOWED_EMAILS }}
+            ALLOWED_USERS=${{ secrets.ALLOWED_USERS }}
+            ALLOWED_GOOGLE_DOMAIN=${{ vars.ALLOWED_GOOGLE_DOMAIN || vars.GOOGLE_WORKSPACE_DOMAIN }}

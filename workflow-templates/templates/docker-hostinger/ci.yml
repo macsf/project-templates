@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+  workflow_dispatch:
+  # Called by deploy.yml so a deploy only goes out after this passes.
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # Throwaway Postgres for this run only. Lets CI apply migrations and run DB-backed tests.
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d ci"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "{{NODE_VERSION}}"
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm format:check
+
+      # Only for projects on PostgreSQL (Prisma, or raw pg with db/migrations). Skipped for SQLite or no database.
+      - name: Check migrations apply to an empty database
+        env:
+          DATABASE_URL: postgresql://postgres:ci_password@127.0.0.1:5432/ci?sslmode=disable
+        run: |
+          if [ -d prisma/migrations ] && grep -q 'provider *= *"postgresql"' prisma/schema.prisma; then
+            pnpm exec prisma migrate deploy
+            # Second run must find nothing left to apply
+            pnpm exec prisma migrate deploy | tee second-run.log
+            grep -q "No pending migrations to apply" second-run.log
+          fi
+          # Raw pg projects keep SQL pairs in db/migrations and apply them with their own runner.
+          if [ -d db/migrations ]; then
+            pnpm db:migrate
+            # Second run must find nothing left to apply
+            pnpm db:migrate | tee second-run.log
+            grep -q "Nothing to apply" second-run.log
+            # Every migration must also revert and apply again
+            node scripts/db-migrate.mjs down --all
+            pnpm db:migrate
+          fi
+
+      - run: pnpm typecheck
+
+      - run: pnpm lint
+
+      # DB-backed tests read TEST_DATABASE_URL and skip when it is unset, so set it for a PostgreSQL project.
+      - name: Test
+        run: |
+          if grep -q 'provider *= *"postgresql"' prisma/schema.prisma 2>/dev/null || [ -d db/migrations ]; then
+            export TEST_DATABASE_URL='postgresql://postgres:ci_password@127.0.0.1:5432/ci?sslmode=disable'
+          fi
+          pnpm run --if-present test
+
+      - run: pnpm build
