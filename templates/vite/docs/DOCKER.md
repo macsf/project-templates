@@ -9,6 +9,7 @@ Local day-to-day work stays on the host (`pnpm dev:all`). Docker is for smoke
 tests and production. Express serves the Vite `dist/` SPA and `/api/*`.
 
 <!-- @if hostinger -->
+<!-- @if postgres -->
 PostgreSQL stays **external** (installed on the VPS host). Never start a database
 container in this stack. Containers reach it over TCP with scram auth through
 `host.docker.internal` (`extra_hosts: host-gateway`). Do not use a unix socket:
@@ -20,6 +21,20 @@ On the VPS:
 - `pg_hba.conf`: `host  <db>  <user>  172.16.0.0/12  scram-sha-256`
 - `DATABASE_URL=postgresql://USER:PASSWORD@host.docker.internal:5432/<db>?sslmode=disable`
   (URL-encode special characters in the password; never expose 5432 publicly)
+<!-- @endif -->
+<!-- @if mysql -->
+MySQL stays **external** (installed on the VPS host). Never start a database
+container in this stack. Containers reach it over TCP through
+`host.docker.internal` (`extra_hosts: host-gateway`).
+
+On the VPS:
+
+- `my.cnf`: make the server listen on the docker0 bridge IP, `bind-address = 127.0.0.1,172.17.0.1`
+  (MySQL 8.0.13+; MariaDB takes one address, so use `0.0.0.0` and close the port in the firewall)
+- Grant the app user from the Docker network: `CREATE USER 'app'@'172.16.%' IDENTIFIED BY '...'`
+- `DATABASE_URL=mysql://USER:PASSWORD@host.docker.internal:3306/<db>`
+  (URL-encode special characters in the password; never expose 3306 publicly)
+<!-- @endif -->
 
 <!-- @endif -->
 ## Layout
@@ -91,7 +106,7 @@ rm /tmp/{{PROJECT_NAME}}.vars /tmp/{{PROJECT_NAME}}.secrets
 | Variable | `TRAEFIK_ROUTER` / `TRAEFIK_ENTRYPOINT` / `TRAEFIK_CERTRESOLVER` | Traefik labels |
 | Variable | `PORT` | Host loopback port (default 8080) |
 | Variable | `HOST_UID` / `HOST_GID` | Container user (default 0) |
-| Secret | `DATABASE_URL` | Prisma PostgreSQL URL (`host.docker.internal` on the VPS) |
+| Secret | `DATABASE_URL` | Prisma {{DB_LABEL}} URL (`host.docker.internal` on the VPS) |
 | Secret | `SESSION_SECRET` | HMAC session secret (min 32 chars) |
 | Variable | `GOOGLE_CLIENT_ID` | Google OAuth client id |
 | Secret | `GOOGLE_CLIENT_SECRET` | Google OAuth client secret |
@@ -141,6 +156,6 @@ files before the first deploy or the container will exit.
 
 ## Out of scope
 
-- PostgreSQL inside Compose
+- {{DB_LABEL}} inside Compose
 - Docker required for local `pnpm` development
 - pm2 inside the container

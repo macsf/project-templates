@@ -6,6 +6,9 @@
 # - PostgreSQL is external on the VPS host (host.docker.internal, scram over TCP; see
 #   docs/DOCKER.md).
 # @endif
+# @if mysql
+# - MySQL is external on the VPS host (host.docker.internal over TCP; see docs/DOCKER.md).
+# @endif
 # @if sqlite
 # - SQLite bind-mounts ./data → /data
 # @endif

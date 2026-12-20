@@ -27,12 +27,12 @@ workflow-templates/   # Git submodule (macsf/workflow-templates)
 - Leave GitHub / Docker-metadata expressions alone (`${{ github.sha }}`, `{{is_default_branch}}`).
 
 Key vars: `{{PROJECT_NAME}}`, `{{PROJECT_TITLE}}`, `{{PNPM_VERSION}}`, `{{NODE_VERSION}}`,
-`{{DB_PROVIDER}}`, `{{DATABASE_URL}}`, `{{APP_PORT}}`, `{{API_PORT}}`, `{{DEPLOY_SCHEME}}`,
+`{{DB_PROVIDER}}`, `{{DB_LABEL}}`, `{{DB_PORT}}`, `{{DB_URL_SCHEME}}`, `{{DB_BUILD_URL}}`, `{{DATABASE_URL}}`, `{{APP_PORT}}`, `{{API_PORT}}`, `{{DEPLOY_SCHEME}}`,
 `{{DB_TUNNEL_HOSTNAME}}`, `{{DB_TUNNEL_PORT}}`.
 
 ## Option blocks
 
-Text that only applies to one option sits between `@if <feature>` / `@endif` marker lines (comment prefix `#`, `//`, or `<!-- -->`). `scaffold.sh` `strip_blocks` removes blocks for options not chosen. Features: `hostinger`, `dokploy`, `docker`, `tunnel`, `sqlite`, `postgres` (`!feature` inverts). After stripping, `check_leftovers` fails the scaffold if Hostinger, Dokploy, tunnel, SQLite or PostgreSQL text remains for an option not chosen. New option-specific text needs a marker block or the gate fails. Do not add markers to JSON: use `edit_package_json`.
+Text that only applies to one option sits between `@if <feature>` / `@endif` marker lines (comment prefix `#`, `//`, or `<!-- -->`). `scaffold.sh` `strip_blocks` removes blocks for options not chosen. Features: `hostinger`, `dokploy`, `docker`, `tunnel`, `sqlite`, `postgres`, `mysql` (`!feature` inverts). After stripping, `check_leftovers` fails the scaffold if Hostinger, Dokploy, tunnel, SQLite, PostgreSQL or MySQL text remains for an option not chosen. New option-specific text needs a marker block or the gate fails. Do not add markers to JSON: use `edit_package_json`.
 
 ## File naming
 
@@ -44,8 +44,8 @@ Text that only applies to one option sits between `@if <feature>` / `@endif` mar
 
 | Folder | Framework | Auth | DB | CI/CD tier |
 |---|---|---|---|---|
-| `vite` | React + Vite + Express | Google OAuth (session cookie) | Prisma + PostgreSQL | `docker-hostinger`, `docker-compose`, or `library` |
-| `nextjs` | Next.js App Router | Google OAuth (NextAuth) | Prisma + SQLite or PostgreSQL | `docker-hostinger`, `docker-compose`, or `library` |
+| `vite` | React + Vite + Express | Google OAuth (session cookie) | Prisma + PostgreSQL or MySQL | `docker-hostinger`, `docker-compose`, or `library` |
+| `nextjs` | Next.js App Router | Google OAuth (NextAuth) | Prisma + SQLite, PostgreSQL or MySQL | `docker-hostinger`, `docker-compose`, or `library` |
 | `cli` | TypeScript ESM CLI | none | none | `library` |
 
 ## CI/CD source
@@ -104,6 +104,8 @@ Do not add a PM2 / DigitalOcean tarball deploy. That path is retired.
 - Prompts: name, template, pnpm/Node version, DB provider, deploy scheme, bump deps to npm latest.
 - Flags skip prompts (`--template`, `--name`, `--yes`, `--no-bump`, …). `--yes` requires a target dir and `--template`.
 - After copy, `pnpm update --latest` (bump) or `pnpm install` (pins). Both need network. Do not store `"latest"` as a version in template package.json.
+- Every question calls `explain` before it prompts (one sentence on what it decides, each option and its cost, the default with its reason, what changes if switched later). `explain` is silent with `--yes` or a flag.
+- Every answer calls `record_decision` (answer-specific text only, no other option's name). `write_decisions` appends them to the project's `AGENTS.md` under "Setup decisions" after `check_leftovers`. A new question needs both calls.
 - Print each written file with `echo "  wrote <path>"`.
 - End with printed next-steps.
 - Project name minimum 3 characters (Hostinger API).

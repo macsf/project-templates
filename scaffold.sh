@@ -85,7 +85,7 @@ Options:
   --title TITLE
   --pnpm VERSION              default 10
   --node VERSION              default 24
-  --db sqlite|postgres        nextjs only
+  --db sqlite|postgres|mysql  sqlite is nextjs only (default: postgres for vite, sqlite for nextjs)
   --database-url URL
   --tunnel / --no-tunnel      develop against a Postgres behind a Cloudflare Access tunnel
   --tunnel-hostname HOST      Cloudflare Access hostname of the database (implies --tunnel)
@@ -141,6 +141,46 @@ apply_yn() {
   fi
   read -r -p "$(echo -e "${BOLD}${message}${RESET} [${default}]: ")" value
   printf -v "$var_name" '%s' "${value:-$default}"
+}
+
+# Show what a question decides before it is asked. Silent with --yes or when a flag already answers it.
+# $1 = flag value, $2 = one plain sentence on what it decides, $3.. = one line per option, default, later cost.
+explain() {
+  local flag="$1"
+  shift
+  [[ "$YES" -eq 0 && -z "$flag" ]] || return 0
+  local line
+  echo ""
+  echo -e "${BOLD}$1${RESET}"
+  shift
+  for line in "$@"; do
+    echo "  $line"
+  done
+}
+
+# Answers go to AGENTS.md so a later agent does not re-ask or assume.
+DECISIONS=()
+
+# $1 = question, $2 = answer, $3 = why this answer and what it means, $4 = what changes if it is switched later
+record_decision() {
+  DECISIONS+=("- **$1**: $2. $3 Switching later: $4")
+}
+
+# Append the recorded answers to the scaffolded project's AGENTS.md.
+write_decisions() {
+  local file="$1/AGENTS.md" entry
+  [[ -f "$file" && ${#DECISIONS[@]} -gt 0 ]] || return 0
+  {
+    echo ""
+    echo "## Setup decisions"
+    echo ""
+    echo "Chosen when this project was scaffolded. Do not re-ask or assume otherwise; changing one is a deliberate change."
+    echo ""
+    for entry in "${DECISIONS[@]}"; do
+      echo "$entry"
+    done
+  } >> "$file"
+  echo "  wrote $file (setup decisions)"
 }
 
 require_flag_value() {
@@ -207,15 +247,31 @@ convert_to_self_hosted() {
 
 resolve_db() {
   case "$1" in
-    1|sqlite)
+    sqlite)
       DB_PROVIDER="sqlite"
+      DB_LABEL="SQLite"
+      DB_URL_SCHEME="file"
+      DB_PORT=""
       DATABASE_URL="file:./dev.db"
+      DB_BUILD_URL="file:./dev.db"
       ;;
-    2|postgres|postgresql)
+    postgres|postgresql)
       DB_PROVIDER="postgresql"
+      DB_LABEL="PostgreSQL"
+      DB_URL_SCHEME="postgresql"
+      DB_PORT="5432"
       DATABASE_URL="postgresql://postgres:password@127.0.0.1:5432/${PROJECT_NAME}"
+      DB_BUILD_URL="postgresql://build:build@127.0.0.1:5432/build"
       ;;
-    *) error "Invalid database: $1 (sqlite or postgres)" ;;
+    mysql)
+      DB_PROVIDER="mysql"
+      DB_LABEL="MySQL"
+      DB_URL_SCHEME="mysql"
+      DB_PORT="3306"
+      DATABASE_URL="mysql://root:password@127.0.0.1:3306/${PROJECT_NAME}"
+      DB_BUILD_URL="mysql://build:build@127.0.0.1:3306/build"
+      ;;
+    *) error "Invalid database: $1 (sqlite, postgres or mysql)" ;;
   esac
 }
 
@@ -306,8 +362,9 @@ check_leftovers() {
   [[ "$DEPLOY_SCHEME" == "docker-compose" ]] || report "Dokploy references" 'dokploy'
   [[ "$DEPLOY_SCHEME" != "none" ]] || report "Docker references" 'docker-compose|docker compose|Dockerfile|DOCKER\.md|docker/entrypoint|host\.docker\.internal'
   [[ "$USE_TUNNEL" == "1" ]] || report "tunnel references" 'tunnel|cloudflared|CF_ACCESS'
-  [[ "$DB_PROVIDER" != "postgresql" ]] || report "SQLite references" 'sqlite'
-  [[ "$DB_PROVIDER" != "sqlite" ]] || report "PostgreSQL references" 'postgres|adapter-pg'
+  [[ "$DB_PROVIDER" == "sqlite" ]] || report "SQLite references" 'sqlite'
+  [[ "$DB_PROVIDER" == "postgresql" ]] || report "PostgreSQL references" 'postgres|adapter-pg|pg_hba'
+  [[ "$DB_PROVIDER" == "mysql" ]] || report "MySQL references" 'mysql|mariadb'
   return "$problems"
 }
 
@@ -418,15 +475,20 @@ if [[ -n "$FLAG_TEMPLATE" ]]; then
 elif [[ "$YES" -eq 1 ]]; then
   error "Pass --template vite|nextjs|cli with --yes"
 else
-  echo ""
-  echo -e "Choose template:"
-  echo "  1) vite    — React + Express + Prisma (PostgreSQL)"
-  echo "  2) nextjs  — Next.js App Router + NextAuth + Prisma"
-  echo "  3) cli     — TypeScript command-line tool (no Docker)"
-  echo ""
-  prompt TEMPLATE_CHOICE "Template" "1"
+  explain "" "Template: the code base this project starts from." \
+    "1) vite: React SPA (Vite) plus a separate Express API. Two processes in dev, one image in production." \
+    "2) nextjs: Next.js App Router with NextAuth. One process, server components." \
+    "3) cli: TypeScript command-line tool. No Docker, no database, no env files." \
+    "Default: 1 (vite), the most exercised template." \
+    "Switching later: not possible in place. The folder layout, auth and build differ, so it means a rewrite."
+  prompt TEMPLATE_CHOICE "Template (1 vite, 2 nextjs, 3 cli)" "1"
   resolve_template "$TEMPLATE_CHOICE"
 fi
+case "$TEMPLATE" in
+  vite)   record_decision "Template" "vite (React + Vite + Express)" "Separate SPA and API." "a rewrite; layout, auth and build differ." ;;
+  nextjs) record_decision "Template" "nextjs (App Router + NextAuth)" "One process with server components." "a rewrite; layout, auth and build differ." ;;
+  cli)    record_decision "Template" "cli (TypeScript ESM command-line tool)" "No server, database or Docker." "a rewrite; web templates have nothing in common with it." ;;
+esac
 
 echo ""
 apply_or_prompt PNPM_VERSION "pnpm version" "10" "$FLAG_PNPM"
@@ -435,7 +497,11 @@ apply_or_prompt NODE_VERSION "Node.js version" "24" "$FLAG_NODE"
 APP_PORT=""
 API_PORT=""
 DB_PROVIDER=""
+DB_LABEL=""
+DB_PORT=""
+DB_URL_SCHEME=""
 DATABASE_URL=""
+DB_BUILD_URL=""
 USE_TUNNEL=0
 DB_TUNNEL_HOSTNAME=""
 DB_TUNNEL_PORT=""
@@ -443,47 +509,93 @@ DB_TUNNEL_PORT=""
 # Dev database through a Cloudflare Access tunnel. Postgres only. Sets USE_TUNNEL, DB_TUNNEL_*.
 resolve_tunnel() {
   local answer
-  apply_yn answer "Develop against a database behind a Cloudflare Access tunnel?" "n" "$FLAG_TUNNEL"
-  [[ "$answer" =~ ^[Yy]$ ]] || return 0
+  if [[ "$DB_PROVIDER" == "sqlite" ]]; then
+    [[ ! "$FLAG_TUNNEL" =~ ^[Yy]$ ]] || error "--tunnel needs a PostgreSQL or MySQL database (--db postgres|mysql)"
+    return 0
+  fi
+  explain "$FLAG_TUNNEL" "Dev through a tunnel: which database your dev server talks to." \
+    "Yes: dev runs against a remote dev database through Cloudflare Access. Needs the Access hostname and a service token (CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET) and cloudflared." \
+    "No: dev runs against a local database server. Needs it installed on this machine." \
+    "Default: no. A tunnel needs infrastructure that may not exist yet. The tunnel host is never hard-coded, and the dev database must be separate from production." \
+    "Switching later: cheap. It adds or removes one script, two env vars and the dev command."
+  apply_yn answer "Develop against a database behind a Cloudflare Access tunnel? (Y/n)" "n" "$FLAG_TUNNEL"
+  if [[ ! "$answer" =~ ^[Yy]$ ]]; then
+    record_decision "Dev database" "local ${DB_LABEL}" "Needs ${DB_LABEL} installed locally." "cheap; add the tunnel script, env vars and dev command."
+    return 0
+  fi
   USE_TUNNEL=1
   apply_or_prompt DB_TUNNEL_HOSTNAME "Tunnel hostname (Cloudflare Access, e.g. db.example.com)" "" "$FLAG_TUNNEL_HOSTNAME"
   valid_tunnel_hostname "$DB_TUNNEL_HOSTNAME" \
     || error "Invalid tunnel hostname: $DB_TUNNEL_HOSTNAME (use the Access hostname, not an SSH alias)"
-  apply_or_prompt DB_TUNNEL_PORT "Local tunnel port" "5432" "$FLAG_TUNNEL_PORT"
+  apply_or_prompt DB_TUNNEL_PORT "Local tunnel port" "$DB_PORT" "$FLAG_TUNNEL_PORT"
   valid_port "$DB_TUNNEL_PORT" || error "Invalid tunnel port: $DB_TUNNEL_PORT"
+  record_decision "Dev database" "remote dev ${DB_LABEL} through a Cloudflare Access tunnel (${DB_TUNNEL_HOSTNAME}, local port ${DB_TUNNEL_PORT})" "Needs a service token in .env.secrets; never production, keep the tunnel on 127.0.0.1." "cheap; remove the tunnel script, env vars and dev command."
+}
+
+# Database for the web templates. Order is the menu order; the first entry is the default.
+choose_database() {
+  local options choice
+  if [[ "$TEMPLATE" == "vite" ]]; then
+    options=(postgres mysql)
+  else
+    options=(sqlite postgres mysql)
+  fi
+
+  if [[ -n "$FLAG_DB" ]]; then
+    choice="$FLAG_DB"
+  elif [[ "$YES" -eq 1 ]]; then
+    choice="${options[0]}"
+  else
+    if [[ "$TEMPLATE" == "vite" ]]; then
+      explain "" "Database: where the app stores its data. Prisma talks to it through a driver adapter." \
+        "1) postgres: PostgreSQL server. Strong default, extensions such as pgvector, hand-written migrations stay possible." \
+        "2) mysql: MySQL or MariaDB server. Pick it when your host only offers MySQL. CI does not yet apply migrations against MySQL." \
+        "SQLite is not offered here: this template runs an API server that needs a network database." \
+        "Default: 1 (postgres)." \
+        "Switching later: costly. The adapter, the migrations, the compose file and the CI service change, and data must be moved."
+      prompt DB_CHOICE "Database (1 postgres, 2 mysql)" "1"
+    else
+      explain "" "Database: where the app stores its data. Prisma talks to it through a driver adapter." \
+        "1) sqlite: one local file. No server to run. One app instance only, and it needs a persistent volume in production." \
+        "2) postgres: PostgreSQL server. Needs one installed locally or a dev database reachable through a tunnel. Fits several instances, extensions and backups." \
+        "3) mysql: MySQL or MariaDB server. Pick it when your host only offers MySQL. CI does not yet apply migrations against MySQL." \
+        "Default: 1 (sqlite), the fastest start for a single small app." \
+        "Switching later: costly. Native column types, the adapter, migrations and the compose file change, and data must be moved."
+      prompt DB_CHOICE "Database (1 sqlite, 2 postgres, 3 mysql)" "1"
+    fi
+    choice="$DB_CHOICE"
+    if [[ "$choice" =~ ^[0-9]+$ ]]; then
+      (( choice >= 1 && choice <= ${#options[@]} )) || error "Invalid database choice: $choice"
+      choice="${options[$((choice - 1))]}"
+    fi
+  fi
+
+  resolve_db "$choice"
+  case " ${options[*]} " in
+    *" ${choice/postgresql/postgres} "*) ;;
+    *) error "The $TEMPLATE template does not support $choice (use: ${options[*]})" ;;
+  esac
+
+  case "$DB_PROVIDER" in
+    sqlite)     record_decision "Database" "SQLite (file database)" "One app instance, no database server; production needs a persistent volume." "costly; native types, adapter, migrations and compose change, and data must be moved." ;;
+    postgresql) record_decision "Database" "PostgreSQL" "Needs a server (local, or a dev database through a tunnel); fits several instances and extensions." "costly; native types, adapter, migrations and compose change, and data must be moved." ;;
+    mysql)      record_decision "Database" "MySQL / MariaDB (Prisma adapter-mariadb)" "Needs a server (local, or a dev database through a tunnel). CI does not yet apply migrations against MySQL: the workflow only starts PostgreSQL." "costly; native types, adapter, migrations and compose change, and data must be moved." ;;
+  esac
 }
 
 if [[ "$TEMPLATE" == "vite" ]]; then
-  DB_PROVIDER="postgresql"
   apply_or_prompt APP_PORT "Frontend port" "5173" "$FLAG_APP_PORT"
   apply_or_prompt API_PORT "API port" "3001" "$FLAG_API_PORT"
+  choose_database
   resolve_tunnel
   apply_or_prompt DATABASE_URL "DATABASE_URL" \
-    "postgresql://postgres:password@127.0.0.1:${DB_TUNNEL_PORT:-5432}/${PROJECT_NAME}" "$FLAG_DATABASE_URL"
+    "${DATABASE_URL/127.0.0.1:${DB_PORT}/127.0.0.1:${DB_TUNNEL_PORT:-$DB_PORT}}" "$FLAG_DATABASE_URL"
 elif [[ "$TEMPLATE" == "nextjs" ]]; then
   apply_or_prompt APP_PORT "App port" "3000" "$FLAG_APP_PORT"
-
-  if [[ -n "$FLAG_DB" ]]; then
-    resolve_db "$FLAG_DB"
-  elif [[ "$YES" -eq 1 ]]; then
-    resolve_db "sqlite"
-  else
-    echo ""
-    echo "  Choose database provider:"
-    echo "  1) sqlite  — local file, no server required"
-    echo "  2) postgres — requires a PostgreSQL server"
-    echo ""
-    prompt DB_CHOICE "Database" "1"
-    resolve_db "$DB_CHOICE"
-  fi
-
-  if [[ "$DB_PROVIDER" == "postgresql" ]]; then
-    resolve_tunnel
-    DATABASE_URL="postgresql://postgres:password@127.0.0.1:${DB_TUNNEL_PORT:-5432}/${PROJECT_NAME}"
-  elif [[ -n "$FLAG_TUNNEL" && "$FLAG_TUNNEL" =~ ^[Yy]$ ]]; then
-    error "--tunnel needs PostgreSQL (--db postgres)"
-  fi
-  apply_or_prompt DATABASE_URL "DATABASE_URL" "$DATABASE_URL" "$FLAG_DATABASE_URL"
+  choose_database
+  resolve_tunnel
+  apply_or_prompt DATABASE_URL "DATABASE_URL" \
+    "${DATABASE_URL/127.0.0.1:${DB_PORT}/127.0.0.1:${DB_TUNNEL_PORT:-$DB_PORT}}" "$FLAG_DATABASE_URL"
 fi
 
 if [[ "$TEMPLATE" == "cli" ]]; then
@@ -493,19 +605,29 @@ elif [[ -n "$FLAG_DEPLOY" ]]; then
 elif [[ "$YES" -eq 1 ]]; then
   resolve_deploy "docker-compose"
 else
-  echo ""
-  echo "  Deploy scheme:"
-  echo "  1) hostinger  — GHCR image + Hostinger VPS (Traefik labels)"
-  echo "  2) docker     — Dokploy / Coolify / generic Compose host"
-  echo "  3) none       — CI only, no Docker"
-  echo ""
-  prompt DEPLOY_CHOICE "Deploy scheme" "2"
+  explain "" "Host: where the app runs. It decides the compose file, the deploy workflow, env handling and logs." \
+    "1) hostinger: GHCR image pulled onto a Hostinger VPS with Traefik labels. A push to main deploys through GitHub Actions." \
+    "2) docker: Dokploy, Coolify or another Compose host. CI only; the platform builds the Compose file itself." \
+    "3) none: CI only, no Docker files." \
+    "Default: 2 (docker). It needs no deploy keys in GitHub." \
+    "Switching later: costly. Compose files, workflows, secrets and docs are rewritten, and every other host's files are removed now."
+  prompt DEPLOY_CHOICE "Host (1 hostinger, 2 docker, 3 none)" "2"
   resolve_deploy "$DEPLOY_CHOICE"
 fi
+case "$DEPLOY_SCHEME" in
+  hostinger)      record_decision "Host" "Hostinger VPS (GHCR image, Traefik labels)" "A push to main deploys through GitHub Actions; this is the only host in this repo." "costly; compose files, workflows, secrets and docs are rewritten." ;;
+  docker-compose) record_decision "Host" "Dokploy / Coolify (Compose host)" "CI only; the platform builds the Compose file; this is the only host in this repo." "costly; compose files, workflows, secrets and docs are rewritten." ;;
+  none)           record_decision "Host" "none (CI only, no Docker)" "No Docker files or deploy workflow." "costly; Docker files, a host and a deploy workflow must be added." ;;
+esac
 
 echo ""
 if [[ -d "$WORKFLOWS_ROOT" ]]; then
-  apply_yn INCLUDE_CICD "Include CI/CD workflows?" "Y" "$FLAG_CI"
+  explain "$FLAG_CI" "CI/CD: GitHub Actions workflows that lint, typecheck, test and build on every push." \
+    "Yes: workflows are copied into .github. The host choice decides whether a deploy workflow is included." \
+    "No: you run the checks by hand or add CI later." \
+    "Default: yes. A failed check stops a broken change before it ships." \
+    "Switching later: cheap. Copy the workflow files from workflow-templates."
+  apply_yn INCLUDE_CICD "Include CI/CD workflows? (Y/n)" "Y" "$FLAG_CI"
 else
   warn "workflow-templates submodule not initialised — run: git submodule update --init"
   INCLUDE_CICD="n"
@@ -517,18 +639,28 @@ if [[ "$INCLUDE_CICD" =~ ^[Yy]$ ]]; then
   if [[ -n "$FLAG_RUNNER" ]]; then
     resolve_runner "$FLAG_RUNNER"
   elif [[ "$YES" -eq 0 ]]; then
-    echo ""
-    echo "  CI runner:"
-    echo "  1) github       : GitHub-hosted runners (ubuntu-latest, uses Actions minutes)"
-    echo "  2) self-hosted  : your own runner (private repos you control only)"
-    echo ""
-    prompt RUNNER_CHOICE "CI runner" "1"
+    explain "" "CI runner: the machine that runs the workflows." \
+      "1) github: GitHub-hosted (ubuntu-latest). Nothing to set up. Uses Actions minutes." \
+      "2) self-hosted: your own runner (label homelab), under the gh-runner user. Free minutes and a Docker layer cache, but you must register a runner for the repo before the first push or jobs stay queued. Private repos you control only." \
+      "Default: 1 (github), because it needs no setup." \
+      "Switching later: cheap. It changes the runs-on lines in the workflows."
+    prompt RUNNER_CHOICE "CI runner (1 github, 2 self-hosted)" "1"
     resolve_runner "$RUNNER_CHOICE"
+  fi
+  if [[ "$RUNNER" == "self-hosted" ]]; then
+    record_decision "CI runner" "self-hosted (label homelab, user gh-runner)" "Register a runner for the repo before the first push; private repos only." "cheap; change runs-on in the workflows."
+  else
+    record_decision "CI runner" "GitHub-hosted (ubuntu-latest)" "No setup; uses Actions minutes." "cheap; change runs-on in the workflows."
   fi
 fi
 
 echo ""
-apply_yn BUMP_DEPS "Bump dependencies to npm latest?" "Y" "$FLAG_BUMP"
+explain "$FLAG_BUMP" "Dependency versions: which versions the new project starts on." \
+  "Yes: pnpm update --latest. Newest releases. Needs network, and a new major can break the template (prisma is re-pinned to @prisma/client)." \
+  "No: the versions pinned in the template. Reproducible, but they age between template updates." \
+  "Default: yes. A new project should not start outdated." \
+  "Switching later: cheap. Run pnpm update --latest, or revert the lockfile."
+apply_yn BUMP_DEPS "Bump dependencies to npm latest? (Y/n)" "Y" "$FLAG_BUMP"
 
 # ── Summary ───────────────────────────────────────────────────────────────────
 
@@ -595,6 +727,10 @@ render "$TARGET_DIR" \
   "{{PNPM_VERSION}}"  "$PNPM_VERSION" \
   "{{NODE_VERSION}}"  "$NODE_VERSION" \
   "{{DB_PROVIDER}}"   "$DB_PROVIDER" \
+  "{{DB_LABEL}}"      "$DB_LABEL" \
+  "{{DB_PORT}}"       "$DB_PORT" \
+  "{{DB_URL_SCHEME}}" "$DB_URL_SCHEME" \
+  "{{DB_BUILD_URL}}"  "$DB_BUILD_URL" \
   "{{DATABASE_URL}}"  "$DATABASE_URL" \
   "{{APP_PORT}}"      "$APP_PORT" \
   "{{API_PORT}}"      "$API_PORT" \
@@ -612,6 +748,7 @@ if [[ "$TEMPLATE" != "cli" ]]; then
   [[ "$USE_TUNNEL" -eq 1 ]] && FEATURES+=(tunnel)
   [[ "$DB_PROVIDER" == "sqlite" ]] && FEATURES+=(sqlite)
   [[ "$DB_PROVIDER" == "postgresql" ]] && FEATURES+=(postgres)
+  [[ "$DB_PROVIDER" == "mysql" ]] && FEATURES+=(mysql)
 
   info "Stripping unused options (kept: ${FEATURES[*]})"
   strip_blocks "$TARGET_DIR" "${FEATURES[@]}"
@@ -632,23 +769,36 @@ if [[ "$TEMPLATE" != "cli" ]]; then
     fi
   fi
 
-  if [[ "$TEMPLATE" == "nextjs" ]]; then
-    if [[ "$DB_PROVIDER" == "sqlite" ]]; then
-      mv "$TARGET_DIR/lib/prisma.sqlite.ts" "$TARGET_DIR/lib/prisma.ts"
-      # @db.* native types are PostgreSQL-only; the SQLite provider rejects them.
+  # Keep the Prisma client file and dependencies of the chosen database only.
+  if [[ "$TEMPLATE" == "nextjs" ]]; then CLIENT_DIR="$TARGET_DIR/lib"; else CLIENT_DIR="$TARGET_DIR/server/src/lib"; fi
+  case "$DB_PROVIDER" in
+    sqlite)
+      mv "$CLIENT_DIR/prisma.sqlite.ts" "$CLIENT_DIR/prisma.ts"
+      rm -f "$CLIENT_DIR/prisma.mysql.ts"
+      # @db.* native types are server-database only; the SQLite provider rejects them.
       sed -i.bak -E 's/ @db\.[A-Za-z]+(\([0-9, ]*\))?//' "$TARGET_DIR/prisma/schema.prisma"
       rm -f "$TARGET_DIR/prisma/schema.prisma.bak"
       edit_package_json "$TARGET_DIR" \
         'delete p.dependencies["@prisma/adapter-pg"]; delete p.dependencies.pg; delete p.devDependencies["@types/pg"];'
-    else
-      rm -f "$TARGET_DIR/lib/prisma.sqlite.ts"
+      ;;
+    postgresql)
+      rm -f "$CLIENT_DIR/prisma.sqlite.ts" "$CLIENT_DIR/prisma.mysql.ts"
       edit_package_json "$TARGET_DIR" \
         'delete p.dependencies["@prisma/adapter-better-sqlite3"]; delete p.devDependencies["@types/better-sqlite3"];'
-      if [[ "$DEPLOY_SCHEME" != "none" ]]; then
-        sed -i.bak 's|\${DATABASE_URL:-file:/data/app.db}|\${DATABASE_URL}|' "$TARGET_DIR/docker-compose.yml"
-        rm -f "$TARGET_DIR/docker-compose.yml.bak"
-      fi
-    fi
+      ;;
+    mysql)
+      mv "$CLIENT_DIR/prisma.mysql.ts" "$CLIENT_DIR/prisma.ts"
+      rm -f "$CLIENT_DIR/prisma.sqlite.ts"
+      edit_package_json "$TARGET_DIR" \
+        'for (const k of ["@prisma/adapter-pg", "@prisma/adapter-better-sqlite3", "pg"]) delete p.dependencies[k];
+         for (const k of ["@types/pg", "@types/better-sqlite3"]) delete p.devDependencies[k];
+         p.dependencies["@prisma/adapter-mariadb"] = p.dependencies["@prisma/client"];
+         p.dependencies = Object.fromEntries(Object.entries(p.dependencies).sort(([a], [b]) => a.localeCompare(b)));'
+      ;;
+  esac
+  if [[ "$TEMPLATE" == "nextjs" && "$DB_PROVIDER" != "sqlite" && "$DEPLOY_SCHEME" != "none" ]]; then
+    sed -i.bak 's|\${DATABASE_URL:-file:/data/app.db}|\${DATABASE_URL}|' "$TARGET_DIR/docker-compose.yml"
+    rm -f "$TARGET_DIR/docker-compose.yml.bak"
   fi
 
   check_leftovers "$TARGET_DIR" || error "Scaffold left references to options you did not choose (see above)"
@@ -685,6 +835,18 @@ if [[ "$INCLUDE_CICD" =~ ^[Yy]$ ]]; then
     "{{API_PORT}}"      "$API_PORT" \
     "{{DEPLOY_SCHEME}}" "$DEPLOY_SCHEME_LABEL"
 fi
+
+if [[ "$INCLUDE_CICD" =~ ^[Yy]$ ]]; then
+  record_decision "CI/CD" "included (${WORKFLOW_TIER})" "Workflows live in .github; a failed check stops the change." "cheap; copy or delete the workflow files."
+else
+  record_decision "CI/CD" "not included" "Checks run by hand." "cheap; copy the workflow files from workflow-templates."
+fi
+if [[ "$BUMP_DEPS" =~ ^[Yy]$ ]]; then
+  record_decision "Dependencies" "bumped to npm latest at scaffold time" "Newest releases; prisma pinned to @prisma/client." "cheap; pnpm update, or revert the lockfile."
+else
+  record_decision "Dependencies" "template pins" "Reproducible, older." "cheap; run pnpm update --latest."
+fi
+write_decisions "$TARGET_DIR"
 
 # ── Env files ────────────────────────────────────────────────────────────────
 
@@ -744,17 +906,27 @@ if [[ "$TEMPLATE" == "cli" ]]; then
 elif [[ "$TEMPLATE" == "vite" ]]; then
   echo "  1. cd ${REL_DIR}"
   echo "  2. Fill in .env.vars and .env.secrets, then pnpm env:merge"
-  echo "  3. Create the PostgreSQL database:"
-  echo "       createdb ${PROJECT_NAME}"
+  if [[ "$DB_PROVIDER" == "mysql" ]]; then
+    echo "  3. Create the MySQL database (the migrating user needs CREATE for the shadow database):"
+    echo "       mysql -e 'CREATE DATABASE \`${PROJECT_NAME}\`'"
+  else
+    echo "  3. Create the PostgreSQL database:"
+    echo "       createdb ${PROJECT_NAME}"
+  fi
   echo "  4. pnpm install"
   echo "  5. pnpm prisma:migrate  # commit the migration files"
   echo "  6. pnpm dev:all"
 else
   echo "  1. cd ${REL_DIR}"
   echo "  2. Fill in .env.vars and .env.secrets, then pnpm env:merge"
-  if [[ "$DB_PROVIDER" == "postgresql" ]]; then
-    echo "  3. Create the PostgreSQL database:"
-    echo "       createdb ${PROJECT_NAME}"
+  if [[ "$DB_PROVIDER" == "postgresql" || "$DB_PROVIDER" == "mysql" ]]; then
+    if [[ "$DB_PROVIDER" == "mysql" ]]; then
+      echo "  3. Create the MySQL database (the migrating user needs CREATE for the shadow database):"
+      echo "       mysql -e 'CREATE DATABASE \`${PROJECT_NAME}\`'"
+    else
+      echo "  3. Create the PostgreSQL database:"
+      echo "       createdb ${PROJECT_NAME}"
+    fi
     echo "  4. pnpm install"
     echo "  5. pnpm prisma:migrate  # or prisma:push for local-only"
     echo "  6. pnpm dev"
@@ -779,7 +951,7 @@ if [[ "$USE_TUNNEL" -eq 1 ]]; then
   echo ""
   echo "  DB tunnel: set CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET in .env.secrets,"
   echo "             set DATABASE_URL (user, password), install cloudflared, then pnpm env:merge."
-  echo "             Skip 'createdb': the database already exists behind ${DB_TUNNEL_HOSTNAME}."
+  echo "             Skip the database creation: it already exists behind ${DB_TUNNEL_HOSTNAME}."
 fi
 
 if [[ "$RUNNER" == "self-hosted" && "$INCLUDE_CICD" =~ ^[Yy]$ ]]; then

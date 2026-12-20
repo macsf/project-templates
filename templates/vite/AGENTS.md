@@ -7,7 +7,7 @@
 | Frontend | React + Vite + TypeScript |
 | Styling | Tailwind CSS (oklch), shadcn/ui new-york |
 | Backend | Express + TypeScript (tsx, NodeNext) |
-| Database | PostgreSQL via Prisma |
+| Database | {{DB_LABEL}} via Prisma |
 | Auth | Google OAuth + HMAC SHA-256 session cookies |
 | Testing | Vitest + jsdom + Testing Library |
 | Package Mgr | pnpm |
@@ -116,7 +116,7 @@ When `DEV_BYPASS_AUTH=true`, every request is authenticated as `DEV_USER_EMAIL`.
 - Never commit `.env`, `.env.vars`, or `.env.secrets`.
 - `DEV_BYPASS_AUTH=true` is for local dev only.
 - Add routes in `server/src/routes/`, protect with `requireAuth`.
-- Database: PostgreSQL only. Use `prisma:migrate` (not `db push`) for schema changes.
+- Database: {{DB_LABEL}} only. Use `prisma:migrate` (not `db push`) for schema changes.
 
 ## Git & deploy workflow
 
