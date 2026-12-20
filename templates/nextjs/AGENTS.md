@@ -145,7 +145,13 @@ Access control (see `lib/auth.ts`):
 - Add routes under `app/` following App Router conventions.
 - Server components fetch data directly; client components use SWR/React Query.
 - Protect routes with `getServerSession(authOptions)`.
-- Tests: DB integration tests read `TEST_DATABASE_URL` and skip when it is unset (CI sets it for a PostgreSQL project). A local run that skips them must say so in the report. Pin planner-dependent `EXPLAIN` tests with `ANALYZE` or enough rows, and delete tests that pin layout tuning numbers.
+- Tests: DB integration tests read `TEST_DATABASE_URL` and skip when it is unset. A local run that skips them must say so in the report. Pin planner-dependent `EXPLAIN` tests with `ANALYZE` or enough rows, and delete tests that pin layout tuning numbers.
+<!-- @if postgres -->
+  CI sets `TEST_DATABASE_URL` from its throwaway database.
+<!-- @endif -->
+<!-- @if !postgres -->
+  CI does not set `TEST_DATABASE_URL` for this database yet, so those tests skip there too.
+<!-- @endif -->
 - Docs: update `docs/` in the same change as any non-trivial feature, API change, workflow or architecture shift (skip trivial fixes and UI tweaks). Keep public API docs (`docs/API.md`, `openapi.yaml`) to the public routes; app-only routes stay out of them. Record the host and other setup choices only in the "Setup decisions" section below, so docs never name a host this project does not use.
 - Migrations: create them only with `pnpm db:migrate:new <snake_case_name>` (writes the SQL without applying it), review the SQL, then apply with `pnpm prisma:migrate`. Never create, rename or hand-date a migration folder. `pnpm db:check` runs inside `pnpm typecheck` (pre-commit and CI) and rejects malformed, future-dated and duplicate versions. Migrations run on container start, so a bad one blocks the app. Commit the migration files before the first deploy.
 
@@ -158,6 +164,18 @@ Access control (see `lib/auth.ts`):
 <!-- @endif -->
 - `prisma generate` loads the config, so CI and the build set a placeholder `DATABASE_URL`. The dev scripts run `prisma generate` first, so a schema change never meets a stale client.
 - The app role needs read and write on `_prisma_migrations`.
+- Seed data: default rows the app needs to work (default folders, roles, settings) ship as a seed migration, so every environment has them. Seed scripts or code constants only appear where they run, and production can miss them. List these defaults in `docs/`. Code must never ship without the rows it expects.
+- One-time backfills run automatically on first boot, never as a manual step. Guard them with a marker row, so they run once, and a lock, so two instances do not run them together.
+<!-- @if postgres -->
+  Use `pg_advisory_lock` for the lock.
+<!-- @endif -->
+<!-- @if mysql -->
+  Use `GET_LOCK` for the lock.
+<!-- @endif -->
+<!-- @if sqlite -->
+  SQLite means one app instance, so the marker row alone is enough.
+<!-- @endif -->
+- Dev data: dev data is often too thin to test a change. Provide a realistic dev dataset, or list "verify in production" steps for the release in its notes.
 <!-- @if postgres -->
 - No `CREATEDB` grant means no shadow database, and `prisma migrate dev` fails. Generate the SQL instead: `pnpm exec prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script`, put it in a folder made by `pnpm db:migrate:new`, then apply with `pnpm prisma:migrate:deploy`.
 - "The server does not support SSL connections" means `sslmode=require` against a private-network server: use `sslmode=disable` there. `pg` treats `prefer` and `require` as `verify-full`, so `prisma.ts` maps `sslmode` to an explicit `ssl` option (only `verify-ca` and `verify-full` check the certificate).

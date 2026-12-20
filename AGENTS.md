@@ -81,6 +81,7 @@ Do not add a PM2 / DigitalOcean tarball deploy. That path is retired.
 - Every template must include: `AGENTS.md`, `README.md`, `.husky/pre-commit`.
 - Web templates: `.env.vars.example`, `.env.secrets.example`, pointer `.env.example` (Next.js also `.env.local.example`), `Dockerfile`,
   `docker-compose.hostinger.yml`, `docker-compose.dokploy.yml`, `docs/DOCKER.md`.
+- Web templates also ship `docs/CLOUDFLARE-SEO.md` (identical in `vite` and `nextjs`). It names no host or tunnel, so it passes the leftover gate for every option.
 - CLI template: no Docker, no env file. `bin` → `./dist/index.js`.
 - Every template must have all four package.json scripts: `typecheck`, `lint`, `build`,
   and a dev start script.

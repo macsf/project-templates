@@ -109,7 +109,13 @@ When `DEV_BYPASS_AUTH=true`, every request is authenticated as `DEV_USER_EMAIL`.
 - Vitest + jsdom for component tests; no browser needed
 - Mock only at system boundaries (network, filesystem, clock)
 - Run: `pnpm test`
-- DB integration tests read `TEST_DATABASE_URL` and skip when it is unset (CI sets it for a PostgreSQL project). A local run that skips them must say so in the report. Pin planner-dependent `EXPLAIN` tests with `ANALYZE` or enough rows, and delete tests that pin layout tuning numbers.
+- DB integration tests read `TEST_DATABASE_URL` and skip when it is unset. A local run that skips them must say so in the report. Pin planner-dependent `EXPLAIN` tests with `ANALYZE` or enough rows, and delete tests that pin layout tuning numbers.
+<!-- @if postgres -->
+  CI sets `TEST_DATABASE_URL` from its throwaway database.
+<!-- @endif -->
+<!-- @if !postgres -->
+  CI does not set `TEST_DATABASE_URL` for this database yet, so those tests skip there too.
+<!-- @endif -->
 
 ## Critical rules
 
@@ -130,6 +136,18 @@ When `DEV_BYPASS_AUTH=true`, every request is authenticated as `DEV_USER_EMAIL`.
 <!-- @endif -->
 - `prisma generate` loads the config, so CI and the build set a placeholder `DATABASE_URL`. The dev scripts run `prisma generate` first, so a schema change never meets a stale client.
 - The app role needs read and write on `_prisma_migrations`.
+- Seed data: default rows the app needs to work (default folders, roles, settings) ship as a seed migration, so every environment has them. Seed scripts or code constants only appear where they run, and production can miss them. List these defaults in `docs/`. Code must never ship without the rows it expects.
+- One-time backfills run automatically on first boot, never as a manual step. Guard them with a marker row, so they run once, and a lock, so two instances do not run them together.
+<!-- @if postgres -->
+  Use `pg_advisory_lock` for the lock.
+<!-- @endif -->
+<!-- @if mysql -->
+  Use `GET_LOCK` for the lock.
+<!-- @endif -->
+<!-- @if sqlite -->
+  SQLite means one app instance, so the marker row alone is enough.
+<!-- @endif -->
+- Dev data: dev data is often too thin to test a change. Provide a realistic dev dataset, or list "verify in production" steps for the release in its notes.
 <!-- @if postgres -->
 - No `CREATEDB` grant means no shadow database, and `prisma migrate dev` fails. Generate the SQL instead: `pnpm exec prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script`, put it in a folder made by `pnpm db:migrate:new`, then apply with `pnpm prisma:migrate:deploy`.
 - "The server does not support SSL connections" means `sslmode=require` against a private-network server: use `sslmode=disable` there. `pg` treats `prefer` and `require` as `verify-full`, so `prisma.ts` maps `sslmode` to an explicit `ssl` option (only `verify-ca` and `verify-full` check the certificate).

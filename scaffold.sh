@@ -595,6 +595,7 @@ choose_database() {
     postgresql) record_decision "Database" "PostgreSQL" "Needs a server (local, or a dev database through a tunnel); fits several instances and extensions." "costly; native types, adapter, migrations and compose change, and data must be moved." ;;
     mysql)      record_decision "Database" "MySQL / MariaDB (Prisma adapter-mariadb)" "Needs a server (local, or a dev database through a tunnel). CI does not yet apply migrations against MySQL: the workflow only starts PostgreSQL." "costly; native types, adapter, migrations and compose change, and data must be moved." ;;
   esac
+  record_decision "Seed data" "seed migrations for the default rows the app needs" "Every environment gets the rows; a seed script or code constant only appears where it runs, so production can miss it." "cheap while there are few defaults; list them in docs/."
 }
 
 if [[ "$TEMPLATE" == "vite" ]]; then
