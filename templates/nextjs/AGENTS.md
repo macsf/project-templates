@@ -208,7 +208,7 @@ Access control (see `lib/auth.ts`):
 - Version bump: versions live in `package.json`, bumped by hand. Put one bump in the last commit of the branch, never in a separate commit. `feat` is minor, `fix` is patch, breaking is major. No bump for `chore`, `ci`, `docs`, `test` or `build`, or for a follow-up to a feature just released. The last commit of the branch is a `feat` or `fix`, so the push deploys.
 <!-- @endif -->
 <!-- @if build -->
-- Versioning: build number, no semver. The label `Build n - YYMMDDhhmm` (`n` = first-parent commit count on `main` + 1, time in Asia/Bangkok) is written to `{{BUILD_INFO}}` by `scripts/build-info.mjs` from the pre-commit hook. Never hand-edit it, never bump `package.json`, never make a version commit. On a merge or rebase conflict in that file, take either side: the hook rewrites it on the next commit. Show `label` in the app footer. It says when a build was made, not what changed.
+- Versioning: build number, no semver. The label `Build n - YYMMDDhhmm` (`n` = first-parent commit count on `main` + 1, time in Asia/Bangkok) is written to `{{BUILD_INFO}}` by `scripts/build-info.mjs` from the pre-commit hook. Never hand-edit it, never bump `package.json`, never make a version commit. On a merge or rebase conflict in that file, take either side: the hook rewrites it on the next commit. The app footer (`AppFooter`) shows `label`. It says when a build was made, not what changed.
 <!-- @endif -->
 - `.husky/commit-msg` strips `Co-authored-by` lines.
 <!-- @if docker -->

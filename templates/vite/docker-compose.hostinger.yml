@@ -28,10 +28,15 @@
 name: {{PROJECT_NAME}}
 
 services:
-  # One-shot: applies Prisma migrations, then exits. `web` starts only after it succeeds.
+  # One-shot: applies migrations, then exits. `web` starts only after it succeeds.
   migrate:
     image: ${APP_IMAGE:-{{PROJECT_NAME}}:local}
+# @if prisma
     command: ["./node_modules/.bin/prisma", "migrate", "deploy"]
+# @endif
+# @if pg
+    command: ["node", "scripts/db-migrate.mjs", "up"]
+# @endif
     restart: "no"
     env_file:
       - path: .env

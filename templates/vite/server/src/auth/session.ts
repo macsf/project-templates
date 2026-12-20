@@ -22,7 +22,9 @@ function verify(signed: string): string | null {
   const token = signed.slice(0, dotIndex);
   const sig = signed.slice(dotIndex + 1);
   const expected = sign(token);
-  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  const given = Buffer.from(sig);
+  const wanted = Buffer.from(expected);
+  if (given.length !== wanted.length || !crypto.timingSafeEqual(given, wanted)) return null;
   return token;
 }
 

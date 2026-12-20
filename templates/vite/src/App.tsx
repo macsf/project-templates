@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ThemeProvider } from "@/lib/theme";
+import { AppFooter } from "@/components/app-footer";
 import { Toaster } from "@/components/ui/sonner";
 import { Loader2 } from "lucide-react";
 
@@ -94,6 +95,7 @@ export function App() {
         onSignIn={setUser}
         onSignOut={handleSignOut}
       />
+      <AppFooter />
       <Toaster />
     </ThemeProvider>
   );

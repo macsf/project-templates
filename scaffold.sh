@@ -86,6 +86,7 @@ Options:
   --pnpm VERSION              default 10
   --node VERSION              default 24
   --db sqlite|postgres|mysql  sqlite is nextjs only (default: postgres for vite, sqlite for nextjs)
+  --db-layer prisma|pg        vite with PostgreSQL only: Prisma (default) or raw pg with SQL migrations
   --database-url URL
   --tunnel / --no-tunnel      develop against a PostgreSQL or MySQL database behind a Cloudflare Access tunnel
   --tunnel-hostname HOST      Cloudflare Access hostname of the database (implies --tunnel)
@@ -366,6 +367,8 @@ check_leftovers() {
   [[ "$DB_PROVIDER" == "sqlite" ]] || report "SQLite references" 'sqlite'
   [[ "$DB_PROVIDER" == "postgresql" ]] || report "PostgreSQL references" 'postgres|adapter-pg|pg_hba'
   [[ "$DB_PROVIDER" == "mysql" ]] || report "MySQL references" 'mysql|mariadb'
+  [[ "$DB_LAYER" != "pg" ]] || report "Prisma references" 'prisma'
+  [[ "$DB_LAYER" == "pg" ]] || report "raw pg references" 'db/migrations|schema_migrations|db-migrate|db:migrate:(down|status)'
   return "$problems"
 }
 
@@ -395,6 +398,7 @@ FLAG_TITLE=""
 FLAG_PNPM=""
 FLAG_NODE=""
 FLAG_DB=""
+FLAG_DB_LAYER=""
 FLAG_DATABASE_URL=""
 FLAG_TUNNEL=""
 FLAG_TUNNEL_HOSTNAME=""
@@ -416,6 +420,7 @@ while [[ $# -gt 0 ]]; do
     --pnpm)          require_flag_value "$@"; FLAG_PNPM="$2"; shift 2 ;;
     --node)          require_flag_value "$@"; FLAG_NODE="$2"; shift 2 ;;
     --db)            require_flag_value "$@"; FLAG_DB="$2"; shift 2 ;;
+    --db-layer)      require_flag_value "$@"; FLAG_DB_LAYER="$2"; shift 2 ;;
     --database-url)  require_flag_value "$@"; FLAG_DATABASE_URL="$2"; shift 2 ;;
     --tunnel)        FLAG_TUNNEL="Y"; shift ;;
     --no-tunnel)     FLAG_TUNNEL="n"; shift ;;
@@ -511,6 +516,7 @@ apply_or_prompt NODE_VERSION "Node.js version" "24" "$FLAG_NODE"
 APP_PORT=""
 API_PORT=""
 DB_PROVIDER=""
+DB_LAYER="prisma"
 DB_LABEL=""
 DB_PORT=""
 DB_URL_SCHEME=""
@@ -546,6 +552,40 @@ resolve_tunnel() {
   record_decision "Dev database" "remote dev ${DB_LABEL} through a Cloudflare Access tunnel (${DB_TUNNEL_HOSTNAME}, local port ${DB_TUNNEL_PORT})" "Needs a service token in .env.secrets; never production, keep the tunnel on 127.0.0.1." "cheap; remove the tunnel script, env vars and dev command."
 }
 
+# Database layer: Prisma (default) or raw pg with SQL migrations. Only vite with PostgreSQL offers raw pg.
+choose_db_layer() {
+  local answer
+  DB_LAYER="prisma"
+  if [[ "$TEMPLATE" != "vite" || "$DB_PROVIDER" != "postgresql" ]]; then
+    [[ -z "$FLAG_DB_LAYER" || "$FLAG_DB_LAYER" == "prisma" ]] \
+      || error "--db-layer $FLAG_DB_LAYER needs the vite template with PostgreSQL (raw pg is not offered for $TEMPLATE with $DB_LABEL)"
+    record_decision "Database layer" "Prisma (fixed for this template and database)" "Raw pg is offered only for vite with PostgreSQL." "costly; rewrite queries and migrations."
+    return 0
+  fi
+  if [[ -n "$FLAG_DB_LAYER" ]]; then
+    answer="$FLAG_DB_LAYER"
+  elif [[ "$YES" -eq 1 ]]; then
+    answer="prisma"
+  else
+    explain "" "Database layer: how the server talks to PostgreSQL and how the schema changes." \
+      "1) prisma: Prisma ORM. Typed client, schema file, generated migrations. Default." \
+      "2) pg: raw pg with hand-written SQL migrations (.up.sql and .down.sql), a small runner that refuses unsafe orders, and a CI check. Pick it for pgvector, reversible migrations or full SQL control. You write every query and map rows by hand." \
+      "Default: 1 (prisma)." \
+      "Switching later: costly. Queries, migrations, Docker, CI and docs all change."
+    prompt DB_LAYER_CHOICE "Database layer (1 prisma, 2 pg)" "1"
+    case "$DB_LAYER_CHOICE" in 1) answer="prisma" ;; 2) answer="pg" ;; *) answer="$DB_LAYER_CHOICE" ;; esac
+  fi
+  case "$answer" in
+    prisma|pg) DB_LAYER="$answer" ;;
+    *) error "Invalid database layer: $answer (use prisma or pg)" ;;
+  esac
+  if [[ "$DB_LAYER" == "pg" ]]; then
+    record_decision "Database layer" "raw pg with SQL migrations" "You write every query and map rows by hand. Each migration needs a down file. The runner throws on unsafe orders." "costly; queries, migrations, Docker, CI and docs all change."
+  else
+    record_decision "Database layer" "Prisma" "A generated client and schema file; hand-written SQL is limited to migrations." "costly; queries, migrations, Docker, CI and docs all change."
+  fi
+}
+
 # Database for the web templates. Order is the menu order; the first entry is the default.
 choose_database() {
   local options choice
@@ -561,8 +601,8 @@ choose_database() {
     choice="${options[0]}"
   else
     if [[ "$TEMPLATE" == "vite" ]]; then
-      explain "" "Database: where the app stores its data. Prisma talks to it through a driver adapter." \
-        "1) postgres: PostgreSQL server. Strong default, extensions such as pgvector, hand-written migrations stay possible." \
+      explain "" "Database: where the app stores its data." \
+        "1) postgres: PostgreSQL server. Strong default, extensions such as pgvector. A later question picks Prisma or raw pg." \
         "2) mysql: MySQL or MariaDB server. Pick it when your host only offers MySQL. CI does not yet apply migrations against MySQL." \
         "SQLite is not offered here: this template runs an API server that needs a network database." \
         "Default: 1 (postgres)." \
@@ -595,6 +635,7 @@ choose_database() {
     postgresql) record_decision "Database" "PostgreSQL" "Needs a server (local, or a dev database through a tunnel); fits several instances and extensions." "costly; native types, adapter, migrations and compose change, and data must be moved." ;;
     mysql)      record_decision "Database" "MySQL / MariaDB (Prisma adapter-mariadb)" "Needs a server (local, or a dev database through a tunnel). CI does not yet apply migrations against MySQL: the workflow only starts PostgreSQL." "costly; native types, adapter, migrations and compose change, and data must be moved." ;;
   esac
+  choose_db_layer
   record_decision "Seed data" "seed migrations for the default rows the app needs" "Every environment gets the rows; a seed script or code constant only appears where it runs, so production can miss it." "cheap while there are few defaults; list them in docs/."
 }
 
@@ -783,6 +824,7 @@ render "$TARGET_DIR" \
 
 if [[ "$TEMPLATE" != "cli" ]]; then
   FEATURES=("$VERSIONING")
+  [[ "$DB_LAYER" == "pg" ]] && FEATURES+=(pg) || FEATURES+=(prisma)
   [[ "$DEPLOY_SCHEME" == "hostinger" ]] && FEATURES+=(hostinger)
   [[ "$DEPLOY_SCHEME" == "docker-compose" ]] && FEATURES+=(dokploy)
   [[ "$DEPLOY_SCHEME" != "none" ]] && FEATURES+=(docker)
@@ -837,6 +879,29 @@ if [[ "$TEMPLATE" != "cli" ]]; then
          p.dependencies = Object.fromEntries(Object.entries(p.dependencies).sort(([a], [b]) => a.localeCompare(b)));'
       ;;
   esac
+  # Raw pg: swap Prisma for the pg client, SQL migrations and the runner.
+  if [[ "$DB_LAYER" == "pg" ]]; then
+    info "Replacing Prisma with raw pg (SQL migrations)"
+    rm -r "$TARGET_DIR/prisma"
+    rm -f "$TARGET_DIR/prisma.config.ts" "$TARGET_DIR/server/src/lib/prisma.ts" "$TARGET_DIR/server/src/lib/prisma.mysql.ts"
+    cp -R "$SCRIPT_DIR/shared/rawpg-vite/." "$TARGET_DIR/"
+    sed -i.bak "s/{{PROJECT_NAME}}/$PROJECT_NAME/g" "$TARGET_DIR/server/src/auth/session.ts"
+    rm -f "$TARGET_DIR/server/src/auth/session.ts.bak"
+    sed -i.bak '/prisma/d' "$TARGET_DIR/pnpm-workspace.yaml"
+    sed -i.bak 's/"prisma.config.ts", //' "$TARGET_DIR/tsconfig.json"
+    rm -f "$TARGET_DIR/pnpm-workspace.yaml.bak" "$TARGET_DIR/tsconfig.json.bak"
+    edit_package_json "$TARGET_DIR" '
+      for (const k of Object.keys(p.scripts)) if (k.startsWith("prisma:")) delete p.scripts[k];
+      delete p.scripts.postinstall;
+      p.scripts["dev:server"] = "tsx watch server/src/index.ts";
+      p.scripts.typecheck = "pnpm db:check && tsc -p tsconfig.json --noEmit && tsc -p server/tsconfig.json --noEmit";
+      p.scripts["db:migrate"] = "node scripts/db-migrate.mjs up";
+      p.scripts["db:migrate:down"] = "node scripts/db-migrate.mjs down";
+      p.scripts["db:migrate:status"] = "node scripts/db-migrate.mjs status";
+      p.scripts["db:migrate:new"] = "node scripts/db-migrate-new.mjs";
+      delete p.dependencies["@prisma/adapter-pg"]; delete p.dependencies["@prisma/client"]; delete p.devDependencies.prisma;
+      p.dependencies = Object.fromEntries(Object.entries(p.dependencies).sort(([a], [b]) => a.localeCompare(b)));'
+  fi
   if [[ "$TEMPLATE" == "nextjs" && "$DB_PROVIDER" != "sqlite" && "$DEPLOY_SCHEME" != "none" ]]; then
     sed -i.bak 's|\${DATABASE_URL:-file:/data/app.db}|\${DATABASE_URL}|' "$TARGET_DIR/docker-compose.yml"
     rm -f "$TARGET_DIR/docker-compose.yml.bak"
@@ -927,7 +992,7 @@ fi
 if [[ "$BUMP_DEPS" =~ ^[Yy]$ ]]; then
   info "Bumping dependencies to npm latest"
   if ( cd "$TARGET_DIR" && pnpm update --latest ); then
-    if [[ "$TEMPLATE" != "cli" ]]; then
+    if [[ "$TEMPLATE" != "cli" && "$DB_LAYER" != "pg" ]]; then
       # The `prisma` CLI dist-tag can run ahead of @prisma/client (pre-release major). Pin it to the client.
       edit_package_json "$TARGET_DIR" \
         'p.devDependencies.prisma = p.dependencies["@prisma/client"];'
@@ -981,7 +1046,11 @@ elif [[ "$TEMPLATE" == "vite" ]]; then
     echo "       createdb ${PROJECT_NAME}"
   fi
   echo "  4. pnpm install"
-  echo "  5. pnpm prisma:migrate  # commit the migration files"
+  if [[ "$DB_LAYER" == "pg" ]]; then
+    echo "  5. pnpm db:migrate  # applies db/migrations; new ones: pnpm db:migrate:new <name>"
+  else
+    echo "  5. pnpm prisma:migrate  # commit the migration files"
+  fi
   echo "  6. pnpm dev:all"
 else
   echo "  1. cd ${REL_DIR}"
@@ -1042,8 +1111,9 @@ echo ""
 
 # One-line machine-readable summary for agents and scripts.
 node -e '
-  const [dir, template, name, db, deploy, tunnel, host, ci] = process.argv.slice(1);
+  const [dir, template, name, db, deploy, tunnel, host, ci, versioning, layer] = process.argv.slice(1);
   console.log("scaffold-result: " + JSON.stringify({
-    dir, template, name, db: db || null, deploy, tunnel: tunnel === "1" ? host : null, ci: ci === "Y",
+    dir, template, name, db: db || null, dbLayer: db ? layer : null, deploy, tunnel: tunnel === "1" ? host : null,
+    ci: ci === "Y", versioning: versioning || null,
   }));
-' "$TARGET_DIR" "$TEMPLATE" "$PROJECT_NAME" "$DB_PROVIDER" "$DEPLOY_SCHEME" "$USE_TUNNEL" "$DB_TUNNEL_HOSTNAME" "$([[ "$INCLUDE_CICD" =~ ^[Yy]$ ]] && echo Y || echo n)"
+' "$TARGET_DIR" "$TEMPLATE" "$PROJECT_NAME" "$DB_PROVIDER" "$DEPLOY_SCHEME" "$USE_TUNNEL" "$DB_TUNNEL_HOSTNAME" "$([[ "$INCLUDE_CICD" =~ ^[Yy]$ ]] && echo Y || echo n)" "$VERSIONING" "$DB_LAYER"

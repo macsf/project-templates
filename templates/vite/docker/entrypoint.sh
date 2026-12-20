@@ -1,5 +1,5 @@
 #!/bin/sh
-# Drop to HOST_UID:HOST_GID when running as root, run prisma migrate deploy unless
+# Drop to HOST_UID:HOST_GID when running as root, apply migrations unless
 # RUN_MIGRATIONS=false (a separate compose `migrate` service may do it once), and exec the CMD.
 set -eu
 
@@ -23,10 +23,18 @@ if [ "$(id -u)" = "0" ]; then
   fi
 fi
 
+# @if prisma
 if [ "${RUN_MIGRATIONS:-true}" = "true" ] && [ -d prisma ]; then
   echo "Applying Prisma migrations..."
   ./node_modules/.bin/prisma migrate deploy
 fi
+# @endif
+# @if pg
+if [ "${RUN_MIGRATIONS:-true}" = "true" ] && [ -d db/migrations ]; then
+  echo "Applying migrations..."
+  node scripts/db-migrate.mjs up
+fi
+# @endif
 
 echo "Starting..."
 exec "$@"

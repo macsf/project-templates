@@ -49,7 +49,12 @@ On the VPS:
 | `docker-compose.yml` | Production Compose file: Dokploy / Coolify / generic (build, expose) |
 | `docker-compose.override.yml` | Local ports (`127.0.0.1:8080`). Not used by Dokploy/Coolify |
 <!-- @endif -->
+<!-- @if prisma -->
 | `docker/entrypoint.sh` | `HOST_UID`/`HOST_GID` drop, then `prisma migrate deploy` unless `RUN_MIGRATIONS=false` |
+<!-- @endif -->
+<!-- @if pg -->
+| `docker/entrypoint.sh` | `HOST_UID`/`HOST_GID` drop, then `node scripts/db-migrate.mjs up` unless `RUN_MIGRATIONS=false` |
+<!-- @endif -->
 | `.dockerignore` | Keeps context small; never bakes `.env` |
 
 Container port is always **8080**. `VITE_*` values are Docker build-args (baked
@@ -79,7 +84,12 @@ Three credentials, easy to mix up:
 4. **Settings → Deploy keys**: add the VPS SSH public key (read-only is enough).
 5. DNS: `TRAEFIK_HOST` A record → the VPS. Unique loopback `PORT` per app on this box.
 6. Google Cloud: authorized JavaScript origin `https://<TRAEFIK_HOST>` (GIS; no redirect URI).
+<!-- @if prisma -->
 7. Commit Prisma migration files (entrypoint runs `prisma migrate deploy`).
+<!-- @endif -->
+<!-- @if pg -->
+7. Commit `db/migrations` (entrypoint runs `node scripts/db-migrate.mjs up`).
+<!-- @endif -->
 8. Push to `main` (any non-`chore` commit deploys; `[skip deploy]` skips), or run
    **Deploy (Hostinger)** by hand. `[skip deploy]` skips. CI must pass first.
 
@@ -106,7 +116,7 @@ rm /tmp/{{PROJECT_NAME}}.vars /tmp/{{PROJECT_NAME}}.secrets
 | Variable | `TRAEFIK_ROUTER` / `TRAEFIK_ENTRYPOINT` / `TRAEFIK_CERTRESOLVER` | Traefik labels |
 | Variable | `PORT` | Host loopback port (default 8080) |
 | Variable | `HOST_UID` / `HOST_GID` | Container user (default 0) |
-| Secret | `DATABASE_URL` | Prisma {{DB_LABEL}} URL (`host.docker.internal` on the VPS) |
+| Secret | `DATABASE_URL` | {{DB_LABEL}} URL (`host.docker.internal` on the VPS) |
 | Secret | `SESSION_SECRET` | HMAC session secret (min 32 chars) |
 | Variable | `GOOGLE_CLIENT_ID` | Google OAuth client id |
 | Secret | `GOOGLE_CLIENT_SECRET` | Google OAuth client secret |
@@ -132,7 +142,12 @@ The platform clones the repo and builds `Dockerfile`. GitHub Actions only runs C
 ## Local smoke
 
 ```bash
+<!-- @if prisma -->
 pnpm prisma:migrate   # commit the migration files
+<!-- @endif -->
+<!-- @if pg -->
+pnpm db:migrate        # commit db/migrations
+<!-- @endif -->
 
 docker compose build
 docker compose up -d
@@ -151,8 +166,14 @@ APP_IMAGE={{PROJECT_NAME}}:local docker compose up
 ## Entrypoint
 
 Starts as root, drops to `HOST_UID`:`HOST_GID` when those are non-zero, runs
+<!-- @if prisma -->
 `prisma migrate deploy`, then `node build/server/index.js`. Commit migration
 files before the first deploy or the container will exit.
+<!-- @endif -->
+<!-- @if pg -->
+`node scripts/db-migrate.mjs up`, then `node build/server/index.js`. Commit
+`db/migrations` before the first deploy or the container will exit.
+<!-- @endif -->
 
 ## Out of scope
 

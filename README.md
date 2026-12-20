@@ -6,7 +6,7 @@ Opinionated project starters. Three templates, one scaffold script.
 
 | Template | Stack | Auth | DB |
 |---|---|---|---|
-| `vite` | React + Vite + Express + Tailwind + shadcn/ui | Google OAuth (session-based) | Prisma + PostgreSQL or MySQL |
+| `vite` | React + Vite + Express + Tailwind + shadcn/ui | Google OAuth (session-based) | Prisma + PostgreSQL or MySQL, or raw `pg` + PostgreSQL |
 | `nextjs` | Next.js App Router + Tailwind + shadcn/ui | Google OAuth (NextAuth) | Prisma + SQLite, PostgreSQL or MySQL |
 | `cli` | TypeScript ESM CLI (`bin` → `dist/index.js`) | none | none |
 
@@ -61,7 +61,7 @@ Interactive prompts (when flags are omitted):
 1. Project name (kebab-case, min 3 chars)
 2. Template: `vite`, `nextjs`, or `cli`
 3. pnpm/Node version (defaults: 10 / 24)
-4. Database: PostgreSQL or MySQL (SQLite too on Next.js only), `--db postgres|mysql|sqlite`. CI does not yet apply migrations against MySQL
+4. Database: PostgreSQL or MySQL (SQLite too on Next.js only), `--db postgres|mysql|sqlite`. CI does not yet apply migrations against MySQL. Vite with PostgreSQL also asks for the layer, Prisma (default) or raw `pg` with hand-written `.up.sql`/`.down.sql` migrations (`--db-layer prisma|pg`)
 5. Dev database tunnel (PostgreSQL or MySQL): Cloudflare Access hostname and local port (`--tunnel`, `--tunnel-hostname`, `--tunnel-port`). Nothing is hard-coded: the hostname lands in `.env.vars`
 6. Deploy scheme (web only): Hostinger, Dokploy/Coolify, or none
    Versioning (`--versioning semver|build`): semver (default, `package.json` version) or build number `Build n - YYMMDDhhmm`, written by a pre-commit hook (`scripts/build-info.mjs` and `src/build-info.json`, or `lib/build-info.json` on Next.js). The choice is recorded in the project's `AGENTS.md`
@@ -132,6 +132,7 @@ project-templates/
 ├── docs/HOSTINGER.md         # Hostinger first-deploy checklist
 ├── scaffold.sh               # Interactive scaffold script
 ├── shared/build-info.mjs     # Copied into projects that choose build-number versioning
+├── shared/rawpg-vite/        # Raw pg layer (SQL migrations, runner) for vite + PostgreSQL
 ├── templates/
 │   ├── vite/                 # Vite + Express + Prisma template
 │   ├── nextjs/               # Next.js App Router + Prisma template

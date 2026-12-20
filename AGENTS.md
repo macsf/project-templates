@@ -17,7 +17,7 @@ templates/vite/       # React + Vite + Express + Prisma + shadcn/ui
 templates/nextjs/     # Next.js App Router + Prisma + NextAuth + shadcn/ui
 templates/cli/        # TypeScript ESM CLI (adapted from new-cli-project)
 scaffold.sh           # Copies template, substitutes vars, wires CI/CD
-shared/               # Files copied into a project only for one option (build-info.mjs: build-number versioning)
+shared/               # Files copied into a project only for one option (build-info.mjs: build-number versioning; rawpg-vite/: raw pg layer for vite + PostgreSQL)
 workflow-templates/   # Git submodule (macsf/workflow-templates)
 ```
 
@@ -45,7 +45,7 @@ Text that only applies to one option sits between `@if <feature>` / `@endif` mar
 
 | Folder | Framework | Auth | DB | CI/CD tier |
 |---|---|---|---|---|
-| `vite` | React + Vite + Express | Google OAuth (session cookie) | Prisma + PostgreSQL or MySQL | `docker-hostinger`, `docker-compose`, or `library` |
+| `vite` | React + Vite + Express | Google OAuth (session cookie) | Prisma + PostgreSQL or MySQL, or raw `pg` + PostgreSQL | `docker-hostinger`, `docker-compose`, or `library` |
 | `nextjs` | Next.js App Router | Google OAuth (NextAuth) | Prisma + SQLite, PostgreSQL or MySQL | `docker-hostinger`, `docker-compose`, or `library` |
 | `cli` | TypeScript ESM CLI | none | none | `library` |
 
@@ -85,6 +85,7 @@ Do not add a PM2 / DigitalOcean tarball deploy. That path is retired.
 - CLI template: no Docker, no env file. `bin` → `./dist/index.js`.
 - Every template must have all four package.json scripts: `typecheck`, `lint`, `build`,
   and a dev start script.
+- Raw pg layer (`--db-layer pg`, vite with PostgreSQL only): `scaffold.sh` deletes `prisma/`, `prisma.config.ts` and the Prisma client files, then copies `shared/rawpg-vite/` over the project (pg pool, session and auth routes in SQL, `db/migrations`, runner `scripts/db-migrate.mjs`, generator `db-migrate-new.mjs`, planner `scripts/lib/migrations.mjs`, and its own `check-migrations.mjs`). The overlay files replace template files of the same path: change both when you change session or auth logic. Text that differs sits between `@if prisma` / `@if pg` markers, and `check_leftovers` fails when Prisma text remains in a pg project or pg text in a Prisma one. Migration versions are Asia/Bangkok time (UTC+7) in the generator and the check. The CI workflow applies `db/migrations` twice and then runs `down --all` and `up`. NextAuth's Prisma adapter keeps `nextjs` on Prisma.
 - Prisma templates: always include `prisma:migrate` (or `prisma:push`) script.
   Entrypoint runs `prisma migrate deploy`; commit migration files before first deploy.
 - Never commit secrets or `.env` files.
