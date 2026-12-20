@@ -34,6 +34,7 @@ Install the bin locally: `pnpm link --global` after `pnpm build`, or `pnpm exec 
 ## Rules
 
 - pnpm only. Run commands from repo root.
+- Docs: update `README.md` (and `docs/` if the tool grows one) in the same change as any new command, flag or behavior change. Skip trivial fixes.
 - Keep the public surface in `src/index.ts` (or split files under `src/` as the tool grows).
 - `bin` points at `./dist/index.js`. Keep the shebang on the entry file.
 - Pre-commit: `lint-staged` then `pnpm typecheck`.

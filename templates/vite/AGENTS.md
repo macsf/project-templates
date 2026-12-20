@@ -116,14 +116,18 @@ When `DEV_BYPASS_AUTH=true`, every request is authenticated as `DEV_USER_EMAIL`.
 - Never commit `.env`, `.env.vars`, or `.env.secrets`.
 - `DEV_BYPASS_AUTH=true` is for local dev only.
 - Add routes in `server/src/routes/`, protect with `requireAuth`.
+- Docs: update `docs/` in the same change as any non-trivial feature, API change, workflow or architecture shift (skip trivial fixes and UI tweaks). Keep public API docs (`docs/API.md`, `openapi.yaml`) to the public routes; app-only routes stay out of them. Record the host and other setup choices only in the "Setup decisions" section below, so docs never name a host this project does not use.
 - Database: {{DB_LABEL}} only. Use migrations (not `db push`) for schema changes.
 - Migrations: create them only with `pnpm db:migrate:new <snake_case_name>` (writes the SQL without applying it), review the SQL, then apply with `pnpm prisma:migrate`. Never create, rename or hand-date a migration folder. `pnpm db:check` runs inside `pnpm typecheck` (pre-commit and CI) and rejects malformed, future-dated and duplicate versions. Migrations run on container start, so a bad one blocks the app. Commit the migration files before the first deploy.
 
 ## Database notes (Prisma 7)
 
 - Keep `prisma` and `@prisma/client` on the same 7.x. `prisma@latest` can be a pre-release major without `generate`; never let `pnpm update --latest` move one ahead of the other.
-- The connection URL lives in `prisma.config.ts`, and the client needs a driver adapter. The runtime image must contain `prisma.config.ts` or `migrate deploy` fails on start (the Dockerfile copies it).
-- `prisma generate` loads the config, so CI and the Docker build set a placeholder `DATABASE_URL`. The dev scripts run `prisma generate` first, so a schema change never meets a stale client.
+- The connection URL lives in `prisma.config.ts`, and the client needs a driver adapter.
+<!-- @if docker -->
+- The runtime image must contain `prisma.config.ts` or `migrate deploy` fails on start (the Dockerfile copies it).
+<!-- @endif -->
+- `prisma generate` loads the config, so CI and the build set a placeholder `DATABASE_URL`. The dev scripts run `prisma generate` first, so a schema change never meets a stale client.
 - The app role needs read and write on `_prisma_migrations`.
 <!-- @if postgres -->
 - No `CREATEDB` grant means no shadow database, and `prisma migrate dev` fails. Generate the SQL instead: `pnpm exec prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script`, put it in a folder made by `pnpm db:migrate:new`, then apply with `pnpm prisma:migrate:deploy`.
