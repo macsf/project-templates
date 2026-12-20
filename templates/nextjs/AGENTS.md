@@ -150,7 +150,12 @@ Access control (see `lib/auth.ts`):
 
 - Package manager is pnpm.
 - Branch off `main` (`feat/...`, `fix/...`, `chore/...`). Do not commit to `main` directly.
+<!-- @if semver -->
 - Conventional commits (`feat:`, `fix:`, `chore:`, `style:`, `release:`). No co-author lines.
+<!-- @endif -->
+<!-- @if build -->
+- Conventional commits (`feat:`, `fix:`, `chore:`, `style:`). No co-author lines.
+<!-- @endif -->
 - Pre-commit (`.husky/pre-commit`) runs `lint-staged` then `pnpm typecheck`. Keep both clean.
 <!-- @if docker -->
 - Deploy with Docker ({{DEPLOY_SCHEME}}). See `docs/DOCKER.md`. No pm2.
@@ -158,7 +163,12 @@ Access control (see `lib/auth.ts`):
 <!-- @if hostinger -->
 - Hostinger: a push to `main` deploys unless every commit in it is `chore` or any commit says `[skip deploy]`. `workflow_dispatch` always deploys.
 <!-- @endif -->
+<!-- @if semver -->
 - Version bump: versions live in `package.json`, bumped by hand. One `release: vX.Y.Z` commit (touches only `version`), made on `main` after merging the feature branch and right before `git push`, so one push is one deploy. Never `chore:` for a bump (the gate skips it). `feat` is minor, `fix` is patch, breaking is major.
+<!-- @endif -->
+<!-- @if build -->
+- Versioning: build number, no semver. The label `Build n - YYMMDDhhmm` (`n` = first-parent commit count on `main` + 1, time in Asia/Bangkok) is written to `{{BUILD_INFO}}` by `scripts/build-info.mjs` from the pre-commit hook. Never hand-edit it, never bump `package.json`, never make a `release:` commit. Show `label` in the app footer. It says when a build was made, not what changed.
+<!-- @endif -->
 - `.husky/commit-msg` strips `Co-authored-by` lines.
 <!-- @if docker -->
 - Local container: `docker compose build && docker compose up -d` (http://127.0.0.1:8080).

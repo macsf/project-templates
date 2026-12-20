@@ -17,6 +17,7 @@ templates/vite/       # React + Vite + Express + Prisma + shadcn/ui
 templates/nextjs/     # Next.js App Router + Prisma + NextAuth + shadcn/ui
 templates/cli/        # TypeScript ESM CLI (adapted from new-cli-project)
 scaffold.sh           # Copies template, substitutes vars, wires CI/CD
+shared/               # Files copied into a project only for one option (build-info.mjs: build-number versioning)
 workflow-templates/   # Git submodule (macsf/workflow-templates)
 ```
 
@@ -28,11 +29,11 @@ workflow-templates/   # Git submodule (macsf/workflow-templates)
 
 Key vars: `{{PROJECT_NAME}}`, `{{PROJECT_TITLE}}`, `{{PNPM_VERSION}}`, `{{NODE_VERSION}}`,
 `{{DB_PROVIDER}}`, `{{DB_LABEL}}`, `{{DB_PORT}}`, `{{DB_URL_SCHEME}}`, `{{DB_BUILD_URL}}`, `{{DATABASE_URL}}`, `{{APP_PORT}}`, `{{API_PORT}}`, `{{DEPLOY_SCHEME}}`,
-`{{DB_TUNNEL_HOSTNAME}}`, `{{DB_TUNNEL_PORT}}`.
+`{{DB_TUNNEL_HOSTNAME}}`, `{{DB_TUNNEL_PORT}}`, `{{BUILD_INFO}}`.
 
 ## Option blocks
 
-Text that only applies to one option sits between `@if <feature>` / `@endif` marker lines (comment prefix `#`, `//`, or `<!-- -->`). `scaffold.sh` `strip_blocks` removes blocks for options not chosen. Features: `hostinger`, `dokploy`, `docker`, `tunnel`, `sqlite`, `postgres`, `mysql` (`!feature` inverts). After stripping, `check_leftovers` fails the scaffold if Hostinger, Dokploy, tunnel, SQLite, PostgreSQL or MySQL text remains for an option not chosen. New option-specific text needs a marker block or the gate fails. Do not add markers to JSON: use `edit_package_json`.
+Text that only applies to one option sits between `@if <feature>` / `@endif` marker lines (comment prefix `#`, `//`, or `<!-- -->`). `scaffold.sh` `strip_blocks` removes blocks for options not chosen. Features: `semver`, `build` (versioning; one is always on, also for `cli`), `hostinger`, `dokploy`, `docker`, `tunnel`, `sqlite`, `postgres`, `mysql` (`!feature` inverts). After stripping, `check_leftovers` fails the scaffold if Hostinger, Dokploy, tunnel, SQLite, PostgreSQL or MySQL text remains for an option not chosen. New option-specific text needs a marker block or the gate fails. Do not add markers to JSON: use `edit_package_json`.
 
 ## File naming
 

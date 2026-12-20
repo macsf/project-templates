@@ -64,6 +64,7 @@ Interactive prompts (when flags are omitted):
 4. Database: PostgreSQL or MySQL (SQLite too on Next.js only), `--db postgres|mysql|sqlite`. CI does not yet apply migrations against MySQL
 5. Dev database tunnel (PostgreSQL or MySQL): Cloudflare Access hostname and local port (`--tunnel`, `--tunnel-hostname`, `--tunnel-port`). Nothing is hard-coded: the hostname lands in `.env.vars`
 6. Deploy scheme (web only): Hostinger, Dokploy/Coolify, or none
+   Versioning (`--versioning semver|build`): semver (default, `package.json` version) or build number `Build n - YYMMDDhhmm`, written by a pre-commit hook (`scripts/build-info.mjs` and `src/build-info.json`, or `lib/build-info.json` on Next.js). The choice is recorded in the project's `AGENTS.md`
 7. CI runner (when CI/CD is included): GitHub-hosted (default) or self-hosted (`--runner github|self-hosted`)
 8. Bump dependencies to npm latest (default yes: `pnpm update --latest`; `prisma` is re-pinned to the `@prisma/client` version because its npm `latest` tag can be a pre-release major)
 
@@ -130,6 +131,7 @@ Option-specific text is wrapped in marker lines that `scaffold.sh` strips for op
 project-templates/
 ├── docs/HOSTINGER.md         # Hostinger first-deploy checklist
 ├── scaffold.sh               # Interactive scaffold script
+├── shared/build-info.mjs     # Copied into projects that choose build-number versioning
 ├── templates/
 │   ├── vite/                 # Vite + Express + Prisma template
 │   ├── nextjs/               # Next.js App Router + Prisma template

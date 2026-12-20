@@ -92,6 +92,7 @@ Options:
   --tunnel-port N             local port for the tunnel (default 5432)
   --app-port N
   --api-port N                vite only
+  --versioning semver|build   semver (default) or build number `Build n - YYMMDDhhmm`
   --deploy hostinger|docker-compose|none
   --ci / --no-ci
   --runner github|self-hosted GitHub Actions runner (default github)
@@ -390,6 +391,7 @@ FLAG_TUNNEL_PORT=""
 FLAG_APP_PORT=""
 FLAG_API_PORT=""
 FLAG_DEPLOY=""
+FLAG_VERSIONING=""
 FLAG_CI=""
 FLAG_RUNNER=""
 FLAG_BUMP=""
@@ -411,6 +413,7 @@ while [[ $# -gt 0 ]]; do
     --app-port)      require_flag_value "$@"; FLAG_APP_PORT="$2"; shift 2 ;;
     --api-port)      require_flag_value "$@"; FLAG_API_PORT="$2"; shift 2 ;;
     --deploy)        require_flag_value "$@"; FLAG_DEPLOY="$2"; shift 2 ;;
+--versioning)    require_flag_value "$@"; FLAG_VERSIONING="$2"; shift 2 ;;
     --ci)            FLAG_CI="Y"; shift ;;
     --no-ci)         FLAG_CI="n"; shift ;;
     --runner)        require_flag_value "$@"; FLAG_RUNNER="$2"; shift 2 ;;
@@ -620,6 +623,30 @@ case "$DEPLOY_SCHEME" in
   none)           record_decision "Host" "none (CI only, no Docker)" "No Docker files or deploy workflow." "costly; Docker files, a host and a deploy workflow must be added." ;;
 esac
 
+VERSIONING="semver"
+if [[ -n "$FLAG_VERSIONING" ]]; then
+  VERSIONING="$FLAG_VERSIONING"
+elif [[ "$YES" -eq 0 ]]; then
+  explain "" "Versioning: how a release is numbered. Decided once; the two modes never run together in one repo." \
+    "1) semver: 1.4.2, bumped by feat or fix. Fits apps with release notes or an API others depend on. Needs discipline on bumps." \
+    "2) build: 'Build n - YYMMDDhhmm', written by a pre-commit hook. Fits internal tools with one deploy line. No bump decisions. It says when, not what changed." \
+    "Default: 1 (semver). Most projects want release notes." \
+    "Switching later: possible but deliberate. It touches the hook, the footer, CI and the docs."
+  prompt VERSIONING_CHOICE "Versioning (1 semver, 2 build)" "1"
+  case "$VERSIONING_CHOICE" in 1) VERSIONING="semver" ;; 2) VERSIONING="build" ;; *) VERSIONING="$VERSIONING_CHOICE" ;; esac
+fi
+case "$VERSIONING" in
+  semver)
+    record_decision "Versioning" "semver" "Version lives in package.json, bumped by feat or fix; release notes read from one source." "deliberate; touches the hook, footer, CI and docs." ;;
+  build)
+    record_decision "Versioning" "build number (Build n - YYMMDDhhmm)" "A pre-commit hook writes it; no package.json bump, no release: commit. It says when, not what changed." "deliberate; touches the hook, footer, CI and docs." ;;
+  *) error "Invalid versioning: $VERSIONING (semver or build)" ;;
+esac
+case "$TEMPLATE" in
+  nextjs) BUILD_INFO="lib/build-info.json" ;;
+  *)      BUILD_INFO="src/build-info.json" ;;
+esac
+
 echo ""
 if [[ -d "$WORKFLOWS_ROOT" ]]; then
   explain "$FLAG_CI" "CI/CD: GitHub Actions workflows that lint, typecheck, test and build on every push." \
@@ -675,6 +702,7 @@ echo "  Directory:      $TARGET_DIR"
 [[ -n "$DB_PROVIDER" ]] && echo "  DB provider:    $DB_PROVIDER"
 [[ "$USE_TUNNEL" -eq 1 ]] && echo "  DB tunnel:      $DB_TUNNEL_HOSTNAME (local port $DB_TUNNEL_PORT)"
 echo "  Deploy:         $DEPLOY_SCHEME_LABEL"
+echo "  Versioning:     $VERSIONING"
 [[ "$INCLUDE_CICD" =~ ^[Yy]$ ]] && echo "  CI runner:      $RUNNER_LABEL"
 echo "  Node version:   $NODE_VERSION"
 echo "  pnpm version:   $PNPM_VERSION"
@@ -727,6 +755,7 @@ render "$TARGET_DIR" \
   "{{PNPM_VERSION}}"  "$PNPM_VERSION" \
   "{{NODE_VERSION}}"  "$NODE_VERSION" \
   "{{DB_PROVIDER}}"   "$DB_PROVIDER" \
+  "{{BUILD_INFO}}"    "$BUILD_INFO" \
   "{{DB_LABEL}}"      "$DB_LABEL" \
   "{{DB_PORT}}"       "$DB_PORT" \
   "{{DB_URL_SCHEME}}" "$DB_URL_SCHEME" \
@@ -741,7 +770,7 @@ render "$TARGET_DIR" \
 # ── Drop what the chosen options do not use ──────────────────────────────────
 
 if [[ "$TEMPLATE" != "cli" ]]; then
-  FEATURES=()
+  FEATURES=("$VERSIONING")
   [[ "$DEPLOY_SCHEME" == "hostinger" ]] && FEATURES+=(hostinger)
   [[ "$DEPLOY_SCHEME" == "docker-compose" ]] && FEATURES+=(dokploy)
   [[ "$DEPLOY_SCHEME" != "none" ]] && FEATURES+=(docker)
@@ -802,6 +831,17 @@ if [[ "$TEMPLATE" != "cli" ]]; then
   fi
 
   check_leftovers "$TARGET_DIR" || error "Scaffold left references to options you did not choose (see above)"
+else
+  strip_blocks "$TARGET_DIR" "$VERSIONING"
+fi
+
+# ── Build-number versioning ───────────────────────────────────────────────────
+
+if [[ "$VERSIONING" == "build" ]]; then
+  info "Setting up build-number versioning ($BUILD_INFO)"
+  mkdir -p "$TARGET_DIR/scripts"
+  copy_rendered "$SCRIPT_DIR/shared/build-info.mjs" "$TARGET_DIR/scripts/build-info.mjs"
+  printf 'node scripts/build-info.mjs %s\ngit add %s\n' "$BUILD_INFO" "$BUILD_INFO" >> "$TARGET_DIR/.husky/pre-commit"
 fi
 
 # ── CI/CD workflows ────────────────────────────────────────────────────────────
@@ -863,6 +903,10 @@ fi
 info "Initialising git repository"
 git -C "$TARGET_DIR" init
 
+if [[ "$VERSIONING" == "build" ]]; then
+  ( cd "$TARGET_DIR" && node scripts/build-info.mjs "$BUILD_INFO" )
+fi
+
 if [[ "$BUMP_DEPS" =~ ^[Yy]$ ]]; then
   info "Bumping dependencies to npm latest"
   if ( cd "$TARGET_DIR" && pnpm update --latest ); then
@@ -886,6 +930,12 @@ else
     warn "pnpm install failed (offline or registry error)."
     warn "Later: cd ${TARGET_DIR} && pnpm install"
   fi
+fi
+
+if [[ "$VERSIONING" == "build" ]]; then
+  # The shared script is written in one style; match this template's prettier config.
+  ( cd "$TARGET_DIR" && ./node_modules/.bin/prettier --write scripts/build-info.mjs >/dev/null ) \
+    || warn "Could not format scripts/build-info.mjs; run: pnpm exec prettier --write scripts/build-info.mjs"
 fi
 
 git -C "$TARGET_DIR" add .
