@@ -9,7 +9,7 @@
     "start": "next start",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "pnpm db:check && tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "prisma:generate": "prisma generate",
@@ -17,6 +17,8 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:migrate:deploy": "prisma migrate deploy",
     "prisma:studio": "prisma studio",
+    "db:migrate:new": "prisma migrate dev --create-only --name",
+    "db:check": "node scripts/check-migrations.mjs",
     "env:merge": "node scripts/env-merge.mjs",
     "postinstall": "prisma generate",
     "prepare": "test \"$NODE_ENV\" = \"production\" || husky || exit 0"

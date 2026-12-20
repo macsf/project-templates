@@ -73,7 +73,7 @@ pnpm env:merge        # Merge .env.vars + .env.secrets → .env
 ### Adding a new Prisma model
 
 1. Edit `prisma/schema.prisma`
-2. Run `pnpm prisma:migrate -- --name describe_change`
+2. Run `pnpm db:migrate:new describe_change`, review the SQL, then `pnpm prisma:migrate`
 3. Run `pnpm prisma:generate`
 
 ### Adding a UI component
@@ -116,7 +116,8 @@ When `DEV_BYPASS_AUTH=true`, every request is authenticated as `DEV_USER_EMAIL`.
 - Never commit `.env`, `.env.vars`, or `.env.secrets`.
 - `DEV_BYPASS_AUTH=true` is for local dev only.
 - Add routes in `server/src/routes/`, protect with `requireAuth`.
-- Database: {{DB_LABEL}} only. Use `prisma:migrate` (not `db push`) for schema changes.
+- Database: {{DB_LABEL}} only. Use migrations (not `db push`) for schema changes.
+- Migrations: create them only with `pnpm db:migrate:new <snake_case_name>` (writes the SQL without applying it), review the SQL, then apply with `pnpm prisma:migrate`. Never create, rename or hand-date a migration folder. `pnpm db:check` runs inside `pnpm typecheck` (pre-commit and CI) and rejects malformed, future-dated and duplicate versions. Migrations run on container start, so a bad one blocks the app. Commit the migration files before the first deploy.
 
 ## Git & deploy workflow
 

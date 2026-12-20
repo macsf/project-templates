@@ -106,7 +106,7 @@ export async function GET() {
 ### Adding a new Prisma model
 
 1. Edit `prisma/schema.prisma`
-2. `pnpm prisma:migrate -- --name describe_change`
+2. `pnpm db:migrate:new describe_change`, review the SQL, then `pnpm prisma:migrate`
 3. `pnpm prisma:generate`
 
 ### Adding a UI component
@@ -145,6 +145,7 @@ Access control (see `lib/auth.ts`):
 - Add routes under `app/` following App Router conventions.
 - Server components fetch data directly; client components use SWR/React Query.
 - Protect routes with `getServerSession(authOptions)`.
+- Migrations: create them only with `pnpm db:migrate:new <snake_case_name>` (writes the SQL without applying it), review the SQL, then apply with `pnpm prisma:migrate`. Never create, rename or hand-date a migration folder. `pnpm db:check` runs inside `pnpm typecheck` (pre-commit and CI) and rejects malformed, future-dated and duplicate versions. Migrations run on container start, so a bad one blocks the app. Commit the migration files before the first deploy.
 
 ## Git & deploy workflow
 
