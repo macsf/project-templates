@@ -42,12 +42,22 @@ authRouter.post("/google", async (req: Request, res: Response) => {
     }
 
     // Upsert user
+    // Match by Google id first (the email may have changed), then by email (a row made
+    // without a Google id, such as the dev user), and only then create a row.
     const user = await queryOne<UserRow>(
-      `INSERT INTO users (google_id, email, name, picture)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (google_id) DO UPDATE
-         SET email = EXCLUDED.email, name = EXCLUDED.name, picture = EXCLUDED.picture, updated_at = now()
-       RETURNING *`,
+      `WITH updated AS (
+         UPDATE users SET email = $2, name = $3, picture = $4, updated_at = now()
+          WHERE google_id = $1
+          RETURNING *
+       ), inserted AS (
+         INSERT INTO users (google_id, email, name, picture)
+         SELECT $1, $2, $3, $4 WHERE NOT EXISTS (SELECT 1 FROM updated)
+         ON CONFLICT (email) DO UPDATE
+           SET google_id = EXCLUDED.google_id, name = EXCLUDED.name,
+               picture = EXCLUDED.picture, updated_at = now()
+         RETURNING *
+       )
+       SELECT * FROM updated UNION ALL SELECT * FROM inserted`,
       [payload.googleId, payload.email, payload.name, payload.picture],
     );
     if (!user) throw new Error("could not save the user");

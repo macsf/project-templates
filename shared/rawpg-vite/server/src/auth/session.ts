@@ -22,7 +22,9 @@ function verify(signed: string): string | null {
   const token = signed.slice(0, dotIndex);
   const sig = signed.slice(dotIndex + 1);
   const expected = sign(token);
-  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  const given = Buffer.from(sig);
+  const wanted = Buffer.from(expected);
+  if (given.length !== wanted.length || !crypto.timingSafeEqual(given, wanted)) return null;
   return token;
 }
 
@@ -54,6 +56,8 @@ export async function createSession(res: Response, userId: string): Promise<void
   const token = generateToken();
   const expiresAt = new Date(Date.now() + SESSION_MAX_AGE_MS);
 
+  // Expired sessions are only deleted when their own token comes back, so purge them here.
+  await query("DELETE FROM sessions WHERE expires_at < now()");
   await query("INSERT INTO sessions (user_id, token, expires_at) VALUES ($1, $2, $3)", [
     userId,
     token,
@@ -94,10 +98,11 @@ declare global {
 
 export async function findOrCreateDevUser(): Promise<UserRow> {
   const email = env.DEV_USER_EMAIL ?? "dev@local.test";
-  const existing = await queryOne<UserRow>("SELECT * FROM users WHERE email = $1", [email]);
-  if (existing) return existing;
+  // One statement, so parallel first requests cannot collide on the unique email.
   const created = await queryOne<UserRow>(
-    "INSERT INTO users (email, name) VALUES ($1, $2) RETURNING *",
+    `INSERT INTO users (email, name) VALUES ($1, $2)
+     ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
+     RETURNING *`,
     [email, env.DEV_USER_NAME ?? "Dev User"],
   );
   if (!created) throw new Error("could not create the dev user");
