@@ -93,7 +93,7 @@ Do not add a PM2 / DigitalOcean tarball deploy. That path is retired.
 - Prisma 7: `prisma.config.ts` holds the datasource URL (no `url` in `schema.prisma`), `PrismaClient` needs a driver adapter. `pg` treats `sslmode=prefer|require` like verify-full, so `resolveConnection` in `prisma.ts` maps sslmode to an explicit `ssl` option. Never let `pnpm update --latest` move `prisma` ahead of `@prisma/client` (its npm `latest` tag can be a pre-release major); `scaffold.sh` re-pins it.
 - TypeScript 7: `typescript` is an alias of `@typescript/typescript6` (typescript-eslint and Next load the TS API), `typescript7` provides the `tsc` binary. TS 6+ no longer auto-includes `@types/*`: list `types` in tsconfig when a template needs them.
 - Dev DB tunnel: `scripts/dev-tunnel.mjs` reads `DB_TUNNEL_HOSTNAME` / `DB_TUNNEL_PORT` / `CF_ACCESS_*` from env. Never hard-code a hostname.
-- Version bump: by hand in `package.json`, one `release: vX.Y.Z` commit on `main` right before `git push` (never `chore:`, the gate skips it).
+- Version bump: by hand in `package.json`, once per branch, in the branch's last commit. The last commit is a `feat` or `fix`, which the deploy gate does not skip.
 - Web templates ship `pnpm db:migrate:new <name>` (`prisma migrate dev --create-only --name`) and `scripts/check-migrations.mjs` (`pnpm db:check`, chained into `pnpm typecheck` so pre-commit and CI run it). The script and its test are identical in `vite` and `nextjs`: edit both. Test files must not name a database; use `{{DB_PROVIDER}}` or the leftover gate fails.
 - Every template ships `.husky/commit-msg` (strips `Co-authored-by`).
 

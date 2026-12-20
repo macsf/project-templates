@@ -39,7 +39,7 @@ rm /tmp/<project>.vars /tmp/<project>.secrets
    - Next.js: authorized redirect `https://<TRAEFIK_HOST>/api/auth/callback/google`
 7. Commit Prisma migration files. The container runs `prisma migrate deploy` on start and exits if there are none.
 8. Pick a loopback `PORT` that is **unique on this VPS** (Traefik reaches `127.0.0.1:$PORT`).
-9. Deploy: push to `main` (skipped when every commit is `chore:` or any commit has `[skip deploy]`), or run **Deploy (Hostinger)** by hand (`workflow_dispatch`). CI must pass first. Bump the version with a `release: vX.Y.Z` commit right before the push.
+9. Deploy: push to `main` (skipped when every commit is `chore:`, `ci:`, `docs:`, `test:` or `build:`, or any commit has `[skip deploy]`), or run **Deploy (Hostinger)** by hand (`workflow_dispatch`). CI must pass first. Put the version bump in the last commit of the branch.
 
 Compose **pulls** `APP_IMAGE`. There is no `build:` key. Image is `ghcr.io/<owner>/<repo>:<sha>`.
 

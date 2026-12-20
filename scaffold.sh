@@ -649,9 +649,9 @@ elif [[ "$YES" -eq 0 ]]; then
 fi
 case "$VERSIONING" in
   semver)
-    record_decision "Versioning" "semver" "Version lives in package.json, bumped by feat or fix; release notes read from one source." "deliberate; touches the hook, footer, CI and docs." ;;
+    record_decision "Versioning" "semver" "Version lives in package.json, bumped by hand once per branch in its last commit (no separate commit); release notes read from one source." "deliberate; touches the hook, footer, CI and docs." ;;
   build)
-    record_decision "Versioning" "build number (Build n - YYMMDDhhmm)" "A pre-commit hook writes it; no package.json bump, no release: commit. It says when, not what changed." "deliberate; touches the hook, footer, CI and docs." ;;
+    record_decision "Versioning" "build number (Build n - YYMMDDhhmm)" "A pre-commit hook writes it; no package.json bump and no version commit. It says when, not what changed." "deliberate; touches the hook, footer, CI and docs." ;;
   *) error "Invalid versioning: $VERSIONING (semver or build)" ;;
 esac
 case "$TEMPLATE" in

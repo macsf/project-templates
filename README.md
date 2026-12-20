@@ -98,7 +98,7 @@ Local container smoke (Docker schemes): `docker compose build && docker compose 
 
 Push to `main` deploys on Hostinger unless every commit in it is `chore:`, `ci:`, `docs:`, `test:` or `build:`, or any commit message contains `[skip deploy]`. `workflow_dispatch` always deploys.
 
-**Version bumping:** versions live in `package.json` and are bumped by hand. Make one `release: vX.Y.Z` commit (version field only) on `main` after merging the feature branch and right before `git push`, so one push is one deploy. Use `release:`, never `chore:`. `feat` is minor, `fix` is patch, breaking is major.
+**Version bumping:** versions live in `package.json` and are bumped by hand, once per branch, in the branch's last commit (never a separate commit). `feat` is minor, `fix` is patch, breaking is major. Deploys skip pushes made only of `chore`, `ci`, `docs`, `test` or `build` commits.
 
 Hostinger first deploy: [`docs/HOSTINGER.md`](docs/HOSTINGER.md). After scaffolding, the same steps live in `docs/DOCKER.md`.
 
