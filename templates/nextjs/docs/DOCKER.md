@@ -39,6 +39,20 @@ On the VPS:
   (URL-encode special characters in the password; never expose 5432 publicly)
 
 <!-- @endif -->
+<!-- @if mysql -->
+With MySQL, it stays **external** (installed on the VPS host). Never start a database
+container in this stack. Containers reach it over TCP through
+`host.docker.internal` (`extra_hosts: host-gateway`).
+
+On the VPS:
+
+- `my.cnf`: make the server listen on the docker0 bridge IP, `bind-address = 127.0.0.1,172.17.0.1`
+  (MySQL 8.0.13+; MariaDB takes one address, so use `0.0.0.0` and close the port in the firewall)
+- Grant the app user from the Docker network: `CREATE USER 'app'@'172.16.%' IDENTIFIED BY '...'`
+- `DATABASE_URL=mysql://USER:PASSWORD@host.docker.internal:3306/<db>`
+  (URL-encode special characters in the password; never expose 3306 publicly)
+
+<!-- @endif -->
 
 <!-- @if hostinger -->
 ## Hostinger
@@ -149,6 +163,9 @@ before the first deploy or the container will exit.
 
 <!-- @if postgres -->
 - PostgreSQL inside Compose
+<!-- @endif -->
+<!-- @if mysql -->
+- MySQL inside Compose
 <!-- @endif -->
 - Docker required for local `pnpm` development
 - pm2 inside the container

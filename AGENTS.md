@@ -17,6 +17,7 @@ templates/vite/       # React + Vite + Express + Prisma + shadcn/ui
 templates/nextjs/     # Next.js App Router + Prisma + NextAuth + shadcn/ui
 templates/cli/        # TypeScript ESM CLI (adapted from new-cli-project)
 scaffold.sh           # Copies template, substitutes vars, wires CI/CD
+shared/               # Files copied into a project only for one option (build-info.mjs: build-number versioning)
 workflow-templates/   # Git submodule (macsf/workflow-templates)
 ```
 
@@ -27,12 +28,12 @@ workflow-templates/   # Git submodule (macsf/workflow-templates)
 - Leave GitHub / Docker-metadata expressions alone (`${{ github.sha }}`, `{{is_default_branch}}`).
 
 Key vars: `{{PROJECT_NAME}}`, `{{PROJECT_TITLE}}`, `{{PNPM_VERSION}}`, `{{NODE_VERSION}}`,
-`{{DB_PROVIDER}}`, `{{DATABASE_URL}}`, `{{APP_PORT}}`, `{{API_PORT}}`, `{{DEPLOY_SCHEME}}`,
-`{{DB_TUNNEL_HOSTNAME}}`, `{{DB_TUNNEL_PORT}}`.
+`{{DB_PROVIDER}}`, `{{DB_LABEL}}`, `{{DB_PORT}}`, `{{DB_URL_SCHEME}}`, `{{DB_BUILD_URL}}`, `{{DATABASE_URL}}`, `{{APP_PORT}}`, `{{API_PORT}}`, `{{DEPLOY_SCHEME}}`,
+`{{DB_TUNNEL_HOSTNAME}}`, `{{DB_TUNNEL_PORT}}`, `{{BUILD_INFO}}`.
 
 ## Option blocks
 
-Text that only applies to one option sits between `@if <feature>` / `@endif` marker lines (comment prefix `#`, `//`, or `<!-- -->`). `scaffold.sh` `strip_blocks` removes blocks for options not chosen. Features: `hostinger`, `dokploy`, `docker`, `tunnel`, `sqlite`, `postgres` (`!feature` inverts). After stripping, `check_leftovers` fails the scaffold if Hostinger, Dokploy, tunnel, SQLite or PostgreSQL text remains for an option not chosen. New option-specific text needs a marker block or the gate fails. Do not add markers to JSON: use `edit_package_json`.
+Text that only applies to one option sits between `@if <feature>` / `@endif` marker lines (comment prefix `#`, `//`, or `<!-- -->`). `scaffold.sh` `strip_blocks` removes blocks for options not chosen. Features: `semver`, `build` (versioning; one is always on, also for `cli`), `hostinger`, `dokploy`, `docker`, `tunnel`, `sqlite`, `postgres`, `mysql` (`!feature` inverts). After stripping, `check_leftovers` fails the scaffold if Hostinger, Dokploy, tunnel, SQLite, PostgreSQL or MySQL text remains for an option not chosen. New option-specific text needs a marker block or the gate fails. Do not add markers to JSON: use `edit_package_json`.
 
 ## File naming
 
@@ -44,8 +45,8 @@ Text that only applies to one option sits between `@if <feature>` / `@endif` mar
 
 | Folder | Framework | Auth | DB | CI/CD tier |
 |---|---|---|---|---|
-| `vite` | React + Vite + Express | Google OAuth (session cookie) | Prisma + PostgreSQL | `docker-hostinger`, `docker-compose`, or `library` |
-| `nextjs` | Next.js App Router | Google OAuth (NextAuth) | Prisma + SQLite or PostgreSQL | `docker-hostinger`, `docker-compose`, or `library` |
+| `vite` | React + Vite + Express | Google OAuth (session cookie) | Prisma + PostgreSQL or MySQL | `docker-hostinger`, `docker-compose`, or `library` |
+| `nextjs` | Next.js App Router | Google OAuth (NextAuth) | Prisma + SQLite, PostgreSQL or MySQL | `docker-hostinger`, `docker-compose`, or `library` |
 | `cli` | TypeScript ESM CLI | none | none | `library` |
 
 ## CI/CD source
@@ -80,6 +81,7 @@ Do not add a PM2 / DigitalOcean tarball deploy. That path is retired.
 - Every template must include: `AGENTS.md`, `README.md`, `.husky/pre-commit`.
 - Web templates: `.env.vars.example`, `.env.secrets.example`, pointer `.env.example` (Next.js also `.env.local.example`), `Dockerfile`,
   `docker-compose.hostinger.yml`, `docker-compose.dokploy.yml`, `docs/DOCKER.md`.
+- Web templates also ship `docs/CLOUDFLARE-SEO.md` (identical in `vite` and `nextjs`). It names no host or tunnel, so it passes the leftover gate for every option.
 - CLI template: no Docker, no env file. `bin` → `./dist/index.js`.
 - Every template must have all four package.json scripts: `typecheck`, `lint`, `build`,
   and a dev start script.
@@ -87,11 +89,12 @@ Do not add a PM2 / DigitalOcean tarball deploy. That path is retired.
   Entrypoint runs `prisma migrate deploy`; commit migration files before first deploy.
 - Never commit secrets or `.env` files.
 - Husky pre-commit: `lint-staged` then `pnpm typecheck`.
-- Conventional commits. Hostinger deploys on any push to `main` unless every commit is `chore` or says `[skip deploy]`.
+- Conventional commits. Hostinger deploys on any push to `main` unless every commit is `chore`, `ci`, `docs`, `test` or `build`, or says `[skip deploy]`.
 - Prisma 7: `prisma.config.ts` holds the datasource URL (no `url` in `schema.prisma`), `PrismaClient` needs a driver adapter. `pg` treats `sslmode=prefer|require` like verify-full, so `resolveConnection` in `prisma.ts` maps sslmode to an explicit `ssl` option. Never let `pnpm update --latest` move `prisma` ahead of `@prisma/client` (its npm `latest` tag can be a pre-release major); `scaffold.sh` re-pins it.
 - TypeScript 7: `typescript` is an alias of `@typescript/typescript6` (typescript-eslint and Next load the TS API), `typescript7` provides the `tsc` binary. TS 6+ no longer auto-includes `@types/*`: list `types` in tsconfig when a template needs them.
 - Dev DB tunnel: `scripts/dev-tunnel.mjs` reads `DB_TUNNEL_HOSTNAME` / `DB_TUNNEL_PORT` / `CF_ACCESS_*` from env. Never hard-code a hostname.
-- Version bump: by hand in `package.json`, one `release: vX.Y.Z` commit on `main` right before `git push` (never `chore:`, the gate skips it).
+- Version bump: by hand in `package.json`, once per branch, in the branch's last commit. The last commit is a `feat` or `fix`, which the deploy gate does not skip.
+- Web templates ship `pnpm db:migrate:new <name>` (`prisma migrate dev --create-only --name`) and `scripts/check-migrations.mjs` (`pnpm db:check`, chained into `pnpm typecheck` so pre-commit and CI run it). The script and its test are identical in `vite` and `nextjs`: edit both. Test files must not name a database; use `{{DB_PROVIDER}}` or the leftover gate fails.
 - Every template ships `.husky/commit-msg` (strips `Co-authored-by`).
 
 ## scaffold.sh conventions
@@ -104,6 +107,8 @@ Do not add a PM2 / DigitalOcean tarball deploy. That path is retired.
 - Prompts: name, template, pnpm/Node version, DB provider, deploy scheme, bump deps to npm latest.
 - Flags skip prompts (`--template`, `--name`, `--yes`, `--no-bump`, …). `--yes` requires a target dir and `--template`.
 - After copy, `pnpm update --latest` (bump) or `pnpm install` (pins). Both need network. Do not store `"latest"` as a version in template package.json.
+- Every question calls `explain` before it prompts (one sentence on what it decides, each option and its cost, the default with its reason, what changes if switched later). `explain` is silent with `--yes` or a flag.
+- Every answer calls `record_decision` (answer-specific text only, no other option's name). `write_decisions` appends them to the project's `AGENTS.md` under "Setup decisions" after `check_leftovers`. A new question needs both calls.
 - Print each written file with `echo "  wrote <path>"`.
 - End with printed next-steps.
 - Project name minimum 3 characters (Hostinger API).

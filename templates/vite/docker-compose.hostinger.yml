@@ -1,11 +1,19 @@
 # Hostinger Docker Manager + Traefik
 #
 # - Single `web` service: Express API + Vite dist/ (SPA)
+# @if postgres
 # - PostgreSQL is external on the VPS host (never run in this Compose file). Containers reach it over
 #   TCP + scram via host.docker.internal (host-gateway). Do not use a unix socket: peer auth fails.
 #   Matching pg_hba.conf line:   host  <db>  <user>  172.16.0.0/12  scram-sha-256
 #   Postgres must listen on the bridge IP, e.g. listen_addresses = 'localhost,172.17.0.1'
 #   Use host.docker.internal as the host in DATABASE_URL.
+# @endif
+# @if mysql
+# - MySQL is external on the VPS host (never run in this Compose file). Containers reach it over
+#   TCP via host.docker.internal (host-gateway). The app user needs a grant from the Docker network
+#   (for example 'app'@'172.16.%') and the server must listen on the bridge IP (see docs/DOCKER.md).
+#   Use host.docker.internal as the host in DATABASE_URL.
+# @endif
 # - `migrate` runs once; `web` starts only after it exits successfully.
 # - No YAML merge keys (`<<:`). Hostinger's Compose UI rejects them.
 # - Image is built in CI and pushed to GHCR (no `build:` here; Hostinger only pulls)

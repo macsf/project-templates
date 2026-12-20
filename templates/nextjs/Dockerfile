@@ -29,12 +29,7 @@ FROM deps AS build
 RUN mkdir -p public
 COPY . .
 # Build-time placeholder only: the real DATABASE_URL arrives at runtime.
-# @if sqlite
-ENV DATABASE_URL="file:./dev.db"
-# @endif
-# @if postgres
-ENV DATABASE_URL="postgresql://build:build@127.0.0.1:5432/build"
-# @endif
+ENV DATABASE_URL="{{DB_BUILD_URL}}"
 ENV NEXT_TELEMETRY_DISABLED=1 \
     NODE_ENV=production
 RUN pnpm exec prisma generate \

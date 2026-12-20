@@ -1,7 +1,7 @@
-// Dev database tunnel: forwards a local port to a Postgres behind Cloudflare Access.
+// Dev database tunnel: forwards a local port to a {{DB_LABEL}} server behind Cloudflare Access.
 // Config comes from env (.env.vars / .env.secrets after `pnpm env:merge`), nothing is hard-coded:
 //   DB_TUNNEL_HOSTNAME      Cloudflare Access hostname of the database (e.g. db.example.com)
-//   DB_TUNNEL_PORT          local port to listen on (default 5432)
+//   DB_TUNNEL_PORT          local port to listen on (default {{DB_PORT}})
 //   CF_ACCESS_CLIENT_ID     Access service token id
 //   CF_ACCESS_CLIENT_SECRET Access service token secret
 // Requires the `cloudflared` binary on PATH.
@@ -46,7 +46,7 @@ function fail(message) {
 async function main() {
   const env = loadLocalEnv(process.cwd(), { ...process.env });
   const hostname = env.DB_TUNNEL_HOSTNAME?.trim();
-  const port = Number(env.DB_TUNNEL_PORT?.trim() || 5432);
+  const port = Number(env.DB_TUNNEL_PORT?.trim() || {{DB_PORT}});
   const clientId = env.CF_ACCESS_CLIENT_ID?.trim();
   const clientSecret = env.CF_ACCESS_CLIENT_SECRET?.trim();
 

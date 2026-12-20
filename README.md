@@ -6,8 +6,8 @@ Opinionated project starters. Three templates, one scaffold script.
 
 | Template | Stack | Auth | DB |
 |---|---|---|---|
-| `vite` | React + Vite + Express + Tailwind + shadcn/ui | Google OAuth (session-based) | Prisma + PostgreSQL |
-| `nextjs` | Next.js App Router + Tailwind + shadcn/ui | Google OAuth (NextAuth) | Prisma + SQLite or PostgreSQL |
+| `vite` | React + Vite + Express + Tailwind + shadcn/ui | Google OAuth (session-based) | Prisma + PostgreSQL or MySQL |
+| `nextjs` | Next.js App Router + Tailwind + shadcn/ui | Google OAuth (NextAuth) | Prisma + SQLite, PostgreSQL or MySQL |
 | `cli` | TypeScript ESM CLI (`bin` → `dist/index.js`) | none | none |
 
 Web templates ship with Docker unless you pick **none**. The CLI template is CI only (no Docker).
@@ -15,7 +15,7 @@ Web templates ship with Docker unless you pick **none**. The CLI template is CI 
 Shared:
 
 - TypeScript strict mode (TypeScript 7 `tsc`; ESLint runs on the TS 6 API via an `npm:@typescript/typescript6` alias until typescript-eslint supports 7)
-- Prisma 7 (`prisma.config.ts` + driver adapter: `@prisma/adapter-pg`, or `@prisma/adapter-better-sqlite3` for Next.js + SQLite)
+- Prisma 7 (`prisma.config.ts` + driver adapter: `@prisma/adapter-pg`, `@prisma/adapter-mariadb` for MySQL, or `@prisma/adapter-better-sqlite3` for Next.js + SQLite)
 - Vite 8 (native `resolve.tsconfigPaths`, JSON import attributes) for the `vite` template
 - ESLint flat config + Prettier
 - Husky pre-commit (`lint-staged` + `pnpm typecheck`)
@@ -61,9 +61,10 @@ Interactive prompts (when flags are omitted):
 1. Project name (kebab-case, min 3 chars)
 2. Template: `vite`, `nextjs`, or `cli`
 3. pnpm/Node version (defaults: 10 / 24)
-4. DB provider: SQLite or PostgreSQL (Next.js only)
-5. Dev database tunnel (PostgreSQL only): Cloudflare Access hostname and local port (`--tunnel`, `--tunnel-hostname`, `--tunnel-port`). Nothing is hard-coded: the hostname lands in `.env.vars`
+4. Database: PostgreSQL or MySQL (SQLite too on Next.js only), `--db postgres|mysql|sqlite`. CI does not yet apply migrations against MySQL
+5. Dev database tunnel (PostgreSQL or MySQL): Cloudflare Access hostname and local port (`--tunnel`, `--tunnel-hostname`, `--tunnel-port`). Nothing is hard-coded: the hostname lands in `.env.vars`
 6. Deploy scheme (web only): Hostinger, Dokploy/Coolify, or none
+   Versioning (`--versioning semver|build`): semver (default, `package.json` version) or build number `Build n - YYMMDDhhmm`, written by a pre-commit hook (`scripts/build-info.mjs` and `src/build-info.json`, or `lib/build-info.json` on Next.js). The choice is recorded in the project's `AGENTS.md`
 7. CI runner (when CI/CD is included): GitHub-hosted (default) or self-hosted (`--runner github|self-hosted`)
 8. Bump dependencies to npm latest (default yes: `pnpm update --latest`; `prisma` is re-pinned to the `@prisma/client` version because its npm `latest` tag can be a pre-release major)
 
@@ -95,9 +96,9 @@ Local container smoke (Docker schemes): `docker compose build && docker compose 
 | **Dokploy / Coolify** | CI only | Builds `Dockerfile` from the repo | `build:` + `expose:`, no Traefik labels |
 | **none** | CI only (`library` tier) | You run it (or publish the CLI) | Docker files stripped |
 
-Push to `main` deploys on Hostinger unless every commit in it is `chore:` or any commit message contains `[skip deploy]`. `workflow_dispatch` always deploys.
+Push to `main` deploys on Hostinger unless every commit in it is `chore:`, `ci:`, `docs:`, `test:` or `build:`, or any commit message contains `[skip deploy]`. `workflow_dispatch` always deploys.
 
-**Version bumping:** versions live in `package.json` and are bumped by hand. Make one `release: vX.Y.Z` commit (version field only) on `main` after merging the feature branch and right before `git push`, so one push is one deploy. Use `release:`, never `chore:`. `feat` is minor, `fix` is patch, breaking is major.
+**Version bumping:** versions live in `package.json` and are bumped by hand, once per branch, in the branch's last commit (never a separate commit). `feat` is minor, `fix` is patch, breaking is major. Deploys skip pushes made only of `chore`, `ci`, `docs`, `test` or `build` commits.
 
 Hostinger first deploy: [`docs/HOSTINGER.md`](docs/HOSTINGER.md). After scaffolding, the same steps live in `docs/DOCKER.md`.
 
@@ -111,7 +112,8 @@ Need: GitHub environment `deploy` (API key, VM ID, Traefik, app secrets), VPS SS
 | `{{PROJECT_TITLE}}` | Title Case display name | derived from name |
 | `{{PNPM_VERSION}}` | pnpm version | 10 |
 | `{{NODE_VERSION}}` | Node.js version | 24 |
-| `{{DB_PROVIDER}}` | `sqlite` or `postgresql` (nextjs) | `sqlite` |
+| `{{DB_PROVIDER}}` | `sqlite`, `postgresql` or `mysql` | `postgresql` |
+| `{{DB_LABEL}}`, `{{DB_PORT}}`, `{{DB_URL_SCHEME}}`, `{{DB_BUILD_URL}}` | display name, default port, URL scheme and a build-time placeholder URL of the chosen database | `PostgreSQL`, `5432`, `postgresql` |
 | `{{DATABASE_URL}}` | Prisma connection string | per provider |
 | `{{APP_PORT}}` | Frontend dev port | 5173 (vite), 3000 (next) |
 | `{{API_PORT}}` | Backend API port (vite only) | 3001 |
@@ -129,6 +131,7 @@ Option-specific text is wrapped in marker lines that `scaffold.sh` strips for op
 project-templates/
 ├── docs/HOSTINGER.md         # Hostinger first-deploy checklist
 ├── scaffold.sh               # Interactive scaffold script
+├── shared/build-info.mjs     # Copied into projects that choose build-number versioning
 ├── templates/
 │   ├── vite/                 # Vite + Express + Prisma template
 │   ├── nextjs/               # Next.js App Router + Prisma template

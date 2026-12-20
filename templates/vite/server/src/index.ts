@@ -29,7 +29,8 @@ app.use("/api/auth", authRouter);
 if (env.NODE_ENV === "production") {
   const distPath = path.join(__dirname, "../../../dist");
   app.use(express.static(distPath));
-  app.get("*", (_req, res) => {
+  // Express 5: a bare "*" crashes at startup; a named splat also matches "/".
+  app.get("/{*splat}", (_req, res) => {
     res.sendFile(path.join(distPath, "index.html"));
   });
 }

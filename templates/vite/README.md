@@ -1,12 +1,12 @@
 # {{PROJECT_TITLE}}
 
-Fullstack TypeScript app — React (Vite) + Express + Prisma (PostgreSQL).
+Fullstack TypeScript app — React (Vite) + Express + Prisma ({{DB_LABEL}}).
 
 ## Stack
 
 - **Frontend**: React, Vite, TypeScript, Tailwind CSS, shadcn/ui
 - **Backend**: Express, TypeScript
-- **Database**: PostgreSQL via Prisma
+- **Database**: {{DB_LABEL}} via Prisma
 - **Auth**: Google OAuth + HMAC-signed httpOnly session cookies
 - **Package manager**: pnpm
 
@@ -21,7 +21,12 @@ cp .env.secrets.example .env.secrets
 pnpm env:merge   # writes .env (Vite, Express, Compose)
 ```
 
+<!-- @if postgres -->
 2. Create the PostgreSQL database (`createdb {{PROJECT_NAME}}`) and run migrations:
+<!-- @endif -->
+<!-- @if mysql -->
+2. Create the MySQL database (`mysql -e "CREATE DATABASE {{PROJECT_NAME}}"`) and run migrations. The migrating user needs the CREATE privilege (Prisma uses a shadow database):
+<!-- @endif -->
 
 ```bash
 pnpm install
@@ -40,7 +45,7 @@ API: http://localhost:{{API_PORT}}
 <!-- @if tunnel -->
 ## Local database over a Cloudflare Access tunnel
 
-The development Postgres is not exposed publicly. `pnpm dev:tunnel` forwards a local port to it
+The development {{DB_LABEL}} server is not exposed publicly. `pnpm dev:tunnel` forwards a local port to it
 through Cloudflare Access (needs the `cloudflared` binary on PATH).
 
 1. Get a service token (ask your Cloudflare admin if you cannot): Cloudflare Zero Trust, Access, Service auth, Service Tokens, create one and copy the Client ID and Client Secret (the secret is shown once). The Access application that fronts the database needs a policy with action Service Auth that includes this token.
@@ -50,12 +55,12 @@ through Cloudflare Access (needs the `cloudflared` binary on PATH).
 ```
 # .env.vars
 DB_TUNNEL_HOSTNAME=<cloudflare-access-hostname>   # a hostname such as db.example.com, not an SSH alias
-DB_TUNNEL_PORT=5432                               # local port
+DB_TUNNEL_PORT={{DB_PORT}}                               # local port
 
 # .env.secrets
 CF_ACCESS_CLIENT_ID=<service-token-id>
 CF_ACCESS_CLIENT_SECRET=<service-token-secret>
-DATABASE_URL=postgresql://USER:PASSWORD@127.0.0.1:5432/{{PROJECT_NAME}}
+DATABASE_URL={{DB_URL_SCHEME}}://USER:PASSWORD@127.0.0.1:{{DB_PORT}}/{{PROJECT_NAME}}
 ```
 
 3. `pnpm dev:all` starts the tunnel together with the web and API servers. `pnpm dev:tunnel` opens only the tunnel.
