@@ -228,8 +228,8 @@ When `DEV_BYPASS_AUTH=true`, every request is authenticated as `DEV_USER_EMAIL`.
 <!-- @if docker -->
 - Deploy with Docker ({{DEPLOY_SCHEME}}). See `docs/DOCKER.md`. No pm2.
 <!-- @endif -->
-<!-- @if hostinger -->
-- Hostinger: a push to `main` deploys unless every commit in it is `chore`, `ci`, `docs`, `test` or `build`, or any commit says `[skip deploy]`. `workflow_dispatch` always deploys.
+<!-- @if docker -->
+- A push to a configured deployment branch (`main` or `staging`) deploys unless every commit in it is `chore`, `ci`, `docs`, `test` or `build`, or any commit says `[skip deploy]`. `workflow_dispatch` runs the selected branch deployment after CI passes.
 <!-- @endif -->
 <!-- @if semver -->
 - Version bump: versions live in `package.json`, bumped by hand. Put one bump in the last commit of the branch, never in a separate commit. `feat` is minor, `fix` is patch, breaking is major. No bump for `chore`, `ci`, `docs`, `test` or `build`, or for a follow-up to a feature just released. The last commit of the branch is a `feat` or `fix`, so the push deploys.
