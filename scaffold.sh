@@ -94,7 +94,9 @@ Options:
   --app-port N
   --api-port N                vite only
   --versioning semver|build   semver (default) or build number `Build n - YYMMDDhhmm`
-  --deploy hostinger|docker-compose|none
+  --deploy hostinger|docker-compose|none  production provider
+  --staging hostinger|docker-compose|none staging provider (default: docker-compose when production is enabled)
+  Both provider flags also accept coolify for manually configured Compose deployments.
   --ci / --no-ci
   --runner github|self-hosted GitHub Actions runner (default github)
   --bump / --no-bump          pnpm update --latest
@@ -207,7 +209,8 @@ resolve_deploy() {
       ;;
     2|docker|docker-compose|dokploy|coolify)
       DEPLOY_SCHEME="docker-compose"
-      DEPLOY_SCHEME_LABEL="Dokploy / Coolify"
+      DEPLOY_SCHEME_LABEL="Dokploy"
+      [[ "$1" == "coolify" ]] && DEPLOY_SCHEME_LABEL="Coolify"
       WORKFLOW_TIER="docker-compose"
       ;;
     3|none|ci)
@@ -360,8 +363,8 @@ check_leftovers() {
     fi
   }
   report "unrendered template variables" '(^|[^$])\{\{[A-Z_]+\}\}'
-  [[ "$DEPLOY_SCHEME" == "hostinger" ]] || report "Hostinger references" 'hostinger'
-  [[ "$DEPLOY_SCHEME" == "docker-compose" ]] || report "Dokploy references" 'dokploy'
+  [[ "$USE_HOSTINGER" == "1" ]] || report "Hostinger references" 'hostinger'
+  [[ "$USE_DOKPLOY" == "1" ]] || report "Dokploy references" 'dokploy'
   [[ "$DEPLOY_SCHEME" != "none" ]] || report "Docker references" 'docker-compose|docker compose|Dockerfile|DOCKER\.md|docker/entrypoint|host\.docker\.internal'
   [[ "$USE_TUNNEL" == "1" ]] || report "tunnel references" 'tunnel|cloudflared|CF_ACCESS'
   [[ "$DB_PROVIDER" == "sqlite" ]] || report "SQLite references" 'sqlite'
@@ -406,6 +409,7 @@ FLAG_TUNNEL_PORT=""
 FLAG_APP_PORT=""
 FLAG_API_PORT=""
 FLAG_DEPLOY=""
+FLAG_STAGING=""
 FLAG_VERSIONING=""
 FLAG_CI=""
 FLAG_RUNNER=""
@@ -429,6 +433,7 @@ while [[ $# -gt 0 ]]; do
     --app-port)      require_flag_value "$@"; FLAG_APP_PORT="$2"; shift 2 ;;
     --api-port)      require_flag_value "$@"; FLAG_API_PORT="$2"; shift 2 ;;
     --deploy)        require_flag_value "$@"; FLAG_DEPLOY="$2"; shift 2 ;;
+    --staging)       require_flag_value "$@"; FLAG_STAGING="$2"; shift 2 ;;
 --versioning)    require_flag_value "$@"; FLAG_VERSIONING="$2"; shift 2 ;;
     --ci)            FLAG_CI="Y"; shift ;;
     --no-ci)         FLAG_CI="n"; shift ;;
@@ -661,20 +666,48 @@ elif [[ -n "$FLAG_DEPLOY" ]]; then
 elif [[ "$YES" -eq 1 ]]; then
   resolve_deploy "docker-compose"
 else
-  explain "" "Host: where the app runs. It decides the compose file, the deploy workflow, env handling and logs." \
-    "1) hostinger: GHCR image pulled onto a Hostinger VPS with Traefik labels. A push to main deploys through GitHub Actions." \
-    "2) docker: Dokploy, Coolify or another Compose host. CI only; the platform builds the Compose file itself." \
-    "3) none: CI only, no Docker files." \
-    "Default: 2 (docker). It needs no deploy keys in GitHub." \
-    "Switching later: costly. Compose files, workflows, secrets and docs are rewritten, and every other host's files are removed now."
-  prompt DEPLOY_CHOICE "Host (1 hostinger, 2 docker, 3 none)" "2"
+  explain "" "Production deployment: provider for main." \
+    "1) hostinger: GitHub Actions builds and deploys the image through the API." \
+    "2) docker: GitHub Actions calls the Compose deployment API; the platform builds." \
+    "3) none: no production deployment." \
+    "Default: 2 (docker). Switching later requires configuring the new provider."
+  prompt DEPLOY_CHOICE "Production (1 hostinger, 2 docker, 3 none)" "2"
   resolve_deploy "$DEPLOY_CHOICE"
 fi
-case "$DEPLOY_SCHEME" in
-  hostinger)      record_decision "Host" "Hostinger VPS (GHCR image, Traefik labels)" "A push to main deploys through GitHub Actions; this is the only host in this repo." "costly; compose files, workflows, secrets and docs are rewritten." ;;
-  docker-compose) record_decision "Host" "Dokploy / Coolify (Compose host)" "CI only; the platform builds the Compose file; this is the only host in this repo." "costly; compose files, workflows, secrets and docs are rewritten." ;;
-  none)           record_decision "Host" "none (CI only, no Docker)" "No Docker files or deploy workflow." "costly; Docker files, a host and a deploy workflow must be added." ;;
-esac
+PRODUCTION_SCHEME="$DEPLOY_SCHEME"
+PRODUCTION_LABEL="$DEPLOY_SCHEME_LABEL"
+if [[ "$TEMPLATE" == "cli" ]]; then
+  [[ -z "$FLAG_STAGING" || "$FLAG_STAGING" == "none" ]] || error "CLI templates do not support staging deployment"
+  resolve_deploy none
+elif [[ "$PRODUCTION_SCHEME" == "none" && -z "$FLAG_STAGING" ]]; then
+  resolve_deploy none
+elif [[ -n "$FLAG_STAGING" ]]; then
+  resolve_deploy "$FLAG_STAGING"
+elif [[ "$YES" -eq 1 ]]; then
+  resolve_deploy docker-compose
+else
+  explain "" "Staging deployment: provider for the staging branch." \
+    "1) hostinger: API deployment to a separate stack." \
+    "2) docker: Compose API deployment to a separate service." \
+    "3) none: no staging deployment." \
+    "Default: 2 (docker). Switching later requires configuring the new provider."
+  prompt STAGING_CHOICE "Staging (1 hostinger, 2 docker, 3 none)" "2"
+  resolve_deploy "$STAGING_CHOICE"
+fi
+STAGING_SCHEME="$DEPLOY_SCHEME"
+STAGING_LABEL="$DEPLOY_SCHEME_LABEL"
+record_decision "Production" "$PRODUCTION_LABEL" "Deployment branch: main." "Change the provider and environment configuration."
+record_decision "Staging" "$STAGING_LABEL" "Deployment branch: staging." "Change the provider and environment configuration."
+# Select a CI tier and retain the union of both providers.
+resolve_deploy "$PRODUCTION_SCHEME"
+if [[ "$PRODUCTION_SCHEME" == "none" ]]; then resolve_deploy "$STAGING_SCHEME"; fi
+USE_HOSTINGER=0
+USE_DOKPLOY=0
+USE_DOKPLOY_API=0
+[[ "$PRODUCTION_SCHEME" == "hostinger" || "$STAGING_SCHEME" == "hostinger" ]] && USE_HOSTINGER=1
+[[ "$PRODUCTION_SCHEME" == "docker-compose" || "$STAGING_SCHEME" == "docker-compose" ]] && USE_DOKPLOY=1
+[[ "$PRODUCTION_LABEL" == "Dokploy" || "$STAGING_LABEL" == "Dokploy" ]] && USE_DOKPLOY_API=1
+DEPLOY_SCHEME_LABEL="Production: $PRODUCTION_LABEL; staging: $STAGING_LABEL"
 
 VERSIONING="semver"
 if [[ -n "$FLAG_VERSIONING" ]]; then
@@ -703,7 +736,7 @@ esac
 echo ""
 if [[ -d "$WORKFLOWS_ROOT" ]]; then
   explain "$FLAG_CI" "CI/CD: GitHub Actions workflows that lint, typecheck, test and build on every push." \
-    "Yes: workflows are copied into .github. The host choice decides whether a deploy workflow is included." \
+    "Yes: workflows are copied into .github. The production and staging providers decide which deployment workflows are included." \
     "No: you run the checks by hand or add CI later." \
     "Default: yes. A failed check stops a broken change before it ships." \
     "Switching later: cheap. Copy the workflow files from workflow-templates."
@@ -789,13 +822,22 @@ if [[ "$DEPLOY_SCHEME" == "none" ]]; then
     "$TARGET_DIR/.dockerignore" \
     "$TARGET_DIR/docs/DOCKER.md"
   rmdir "$TARGET_DIR/docs" 2>/dev/null || true
-elif [[ "$DEPLOY_SCHEME" == "hostinger" ]]; then
-  mv "$TARGET_DIR/docker-compose.hostinger.yml" "$TARGET_DIR/docker-compose.yml"
-  rm -f "$TARGET_DIR/docker-compose.dokploy.yml" "$TARGET_DIR/docker-compose.override.yml"
-  chmod +x "$TARGET_DIR/docker/entrypoint.sh"
 else
-  mv "$TARGET_DIR/docker-compose.dokploy.yml" "$TARGET_DIR/docker-compose.yml"
-  rm -f "$TARGET_DIR/docker-compose.hostinger.yml"
+  if [[ "$PRODUCTION_SCHEME" != "none" ]]; then
+    provider="$PRODUCTION_SCHEME"
+    [[ "$provider" == "docker-compose" ]] && provider=dokploy
+    cp "$TARGET_DIR/docker-compose.$provider.yml" "$TARGET_DIR/docker-compose.yml"
+  fi
+  if [[ "$STAGING_SCHEME" != "none" ]]; then
+    provider="$STAGING_SCHEME"
+    [[ "$provider" == "docker-compose" ]] && provider=dokploy
+    sed 's/{{PROJECT_NAME}}/{{PROJECT_NAME}}-staging/g' "$TARGET_DIR/docker-compose.$provider.yml" > "$TARGET_DIR/docker-compose.staging.yml"
+    if [[ "$PRODUCTION_SCHEME" == "none" ]]; then
+      cp "$TARGET_DIR/docker-compose.staging.yml" "$TARGET_DIR/docker-compose.yml"
+    fi
+  fi
+  rm -f "$TARGET_DIR/docker-compose.hostinger.yml" "$TARGET_DIR/docker-compose.dokploy.yml"
+  if [[ "$DEPLOY_SCHEME" == "hostinger" ]]; then rm -f "$TARGET_DIR/docker-compose.override.yml"; fi
   chmod +x "$TARGET_DIR/docker/entrypoint.sh"
 fi
 
@@ -825,8 +867,9 @@ render "$TARGET_DIR" \
 if [[ "$TEMPLATE" != "cli" ]]; then
   FEATURES=("$VERSIONING")
   [[ "$DB_LAYER" == "pg" ]] && FEATURES+=(pg) || FEATURES+=(prisma)
-  [[ "$DEPLOY_SCHEME" == "hostinger" ]] && FEATURES+=(hostinger)
-  [[ "$DEPLOY_SCHEME" == "docker-compose" ]] && FEATURES+=(dokploy)
+  [[ "$USE_HOSTINGER" == "1" ]] && FEATURES+=(hostinger)
+  [[ "$USE_DOKPLOY" == "1" ]] && FEATURES+=(dokploy)
+  [[ "$USE_DOKPLOY_API" == "1" ]] && FEATURES+=(dokploy-api)
   [[ "$DEPLOY_SCHEME" != "none" ]] && FEATURES+=(docker)
   [[ "$USE_TUNNEL" -eq 1 ]] && FEATURES+=(tunnel)
   [[ "$DB_PROVIDER" == "sqlite" ]] && FEATURES+=(sqlite)
@@ -903,8 +946,10 @@ if [[ "$TEMPLATE" != "cli" ]]; then
       p.dependencies = Object.fromEntries(Object.entries(p.dependencies).sort(([a], [b]) => a.localeCompare(b)));'
   fi
   if [[ "$TEMPLATE" == "nextjs" && "$DB_PROVIDER" != "sqlite" && "$DEPLOY_SCHEME" != "none" ]]; then
-    sed -i.bak 's|\${DATABASE_URL:-file:/data/app.db}|\${DATABASE_URL}|' "$TARGET_DIR/docker-compose.yml"
-    rm -f "$TARGET_DIR/docker-compose.yml.bak"
+    for compose in "$TARGET_DIR"/docker-compose*.yml; do
+      sed -i.bak 's|\${DATABASE_URL:-file:/data/app.db}|\${DATABASE_URL}|' "$compose"
+      rm -f "$compose.bak"
+    done
   fi
 
   check_leftovers "$TARGET_DIR" || error "Scaffold left references to options you did not choose (see above)"
@@ -931,14 +976,57 @@ edit_package_json "$TARGET_DIR" "p.packageManager = \"pnpm@${PNPM_FULL}\";"
 if [[ "$INCLUDE_CICD" =~ ^[Yy]$ ]]; then
   info "Copying CI/CD workflows ($WORKFLOW_TIER)"
   mkdir -p "$TARGET_DIR/.github/workflows"
-  copy_rendered "$WORKFLOWS_ROOT/$WORKFLOW_TIER/ci.yml" "$TARGET_DIR/.github/workflows/ci.yml"
+  ci_source="$WORKFLOWS_ROOT/$WORKFLOW_TIER/ci.yml"
+  if [[ "$USE_HOSTINGER" == "1" || "$USE_DOKPLOY_API" == "1" ]]; then
+    # Both web CI tiers have the same checks; this source documents CI-gated deployment.
+    ci_source="$WORKFLOWS_ROOT/docker-hostinger/ci.yml"
+  fi
+  copy_rendered "$ci_source" "$TARGET_DIR/.github/workflows/ci.yml"
+  if [[ "$STAGING_SCHEME" != "none" ]]; then
+    sed -i.bak 's/branches: \[main\]/branches: [main, staging]/' "$TARGET_DIR/.github/workflows/ci.yml"
+    unlink "$TARGET_DIR/.github/workflows/ci.yml.bak"
+  fi
   copy_rendered "$WORKFLOWS_ROOT/dependabot.yml" "$TARGET_DIR/.github/dependabot.yml"
 
-  if [[ "$WORKFLOW_TIER" == "docker-hostinger" ]]; then
-    copy_rendered "$WORKFLOWS_ROOT/docker-hostinger/deploy.yml" "$TARGET_DIR/.github/workflows/deploy.yml"
+  if [[ "$USE_HOSTINGER" == "1" || "$USE_DOKPLOY_API" == "1" ]]; then
     mkdir -p "$TARGET_DIR/.github/scripts"
     copy_rendered "$WORKFLOWS_ROOT/scripts/deploy-gate.sh" "$TARGET_DIR/.github/scripts/deploy-gate.sh"
     chmod +x "$TARGET_DIR/.github/scripts/deploy-gate.sh"
+    for environment in production staging; do
+      if [[ "$environment" == "production" ]]; then
+        [[ "$PRODUCTION_LABEL" != "Coolify" ]] || continue
+        provider="$PRODUCTION_SCHEME"; branch=main; compose=docker-compose.yml; project="$PROJECT_NAME"
+      else
+        [[ "$STAGING_LABEL" != "Coolify" ]] || continue
+        provider="$STAGING_SCHEME"; branch=staging; compose=docker-compose.staging.yml; project="$PROJECT_NAME-staging"
+      fi
+      [[ "$provider" != "none" ]] || continue
+      if [[ "$provider" == "hostinger" ]]; then
+        source="$WORKFLOWS_ROOT/docker-hostinger/deploy.yml"
+      else
+        source="$SCRIPT_DIR/shared/deploy-dokploy.yml"
+      fi
+      workflow="$TARGET_DIR/.github/workflows/deploy-$environment.yml"
+      image_tag_prefix=""
+      [[ "$environment" == "staging" ]] && image_tag_prefix="staging-"
+      sed -e "s/branches: \[main\]/branches: [$branch]/g" \
+        -e "s|refs/heads/main|refs/heads/$branch|g" \
+        -e "s/from main/from $branch/g" \
+        -e "s/to main/to $branch/g" \
+        -e "s/Require main/Require $branch/g" \
+        -e "s/name: deploy$/name: $environment/" \
+        -e "s/docker-compose.yml/$compose/g" \
+        -e "s|.github/workflows/deploy.yml|.github/workflows/deploy-$environment.yml|g" \
+        -e "s/{{PROJECT_NAME}}/$project/g" \
+        -e "s/^name: Deploy (Hostinger)/name: Deploy ($environment - Hostinger)/" \
+        -e "s/^name: Deploy (Dokploy)/name: Deploy ($environment - Dokploy)/" \
+        -e "s/candidate-/candidate-$image_tag_prefix/g" \
+        -e 's/:${{ github.sha }}/:'"$image_tag_prefix"'${{ github.sha }}/g' \
+        -e "s/:latest/:${image_tag_prefix}latest/g" \
+        -e "s/-prod$/-$environment/" \
+        "$source" > "$workflow"
+      echo "  wrote $workflow"
+    done
   fi
 
   if [[ "$RUNNER" == "self-hosted" ]]; then
@@ -1097,23 +1185,24 @@ if [[ "$RUNNER" == "self-hosted" && "$INCLUDE_CICD" =~ ^[Yy]$ ]]; then
   echo "  Private repos you control only. Keep pull_request_target out of the workflows."
 fi
 
-if [[ "$DEPLOY_SCHEME" == "hostinger" ]]; then
+if [[ "$USE_HOSTINGER" == "1" ]]; then
   echo ""
   echo "  Docker: see docs/DOCKER.md"
-  echo "  Hostinger: GitHub environment 'deploy' (HOSTINGER_*, TRAEFIK_*, app secrets),"
+  echo "  Hostinger: GitHub environments 'production' / 'staging' (HOSTINGER_*, TRAEFIK_*, app secrets),"
   echo "             VPS deploy key on the repo, docker login ghcr.io on the VPS"
-elif [[ "$DEPLOY_SCHEME" == "docker-compose" ]]; then
+fi
+if [[ "$USE_DOKPLOY" == "1" ]]; then
   echo ""
   echo "  Docker: see docs/DOCKER.md"
-  echo "  Dokploy/Coolify: point at this repo, compose path docker-compose.yml, port 8080"
+  echo "  Compose: configure each selected environment and see docs/DOCKER.md"
 fi
 echo ""
 
 # One-line machine-readable summary for agents and scripts.
 node -e '
-  const [dir, template, name, db, deploy, tunnel, host, ci, versioning, layer] = process.argv.slice(1);
+  const [dir, template, name, db, deploy, tunnel, host, ci, versioning, layer, staging] = process.argv.slice(1);
   console.log("scaffold-result: " + JSON.stringify({
-    dir, template, name, db: db || null, dbLayer: db ? layer : null, deploy, tunnel: tunnel === "1" ? host : null,
+    dir, template, name, db: db || null, dbLayer: db ? layer : null, deploy, staging, tunnel: tunnel === "1" ? host : null,
     ci: ci === "Y", versioning: versioning || null,
   }));
-' "$TARGET_DIR" "$TEMPLATE" "$PROJECT_NAME" "$DB_PROVIDER" "$DEPLOY_SCHEME" "$USE_TUNNEL" "$DB_TUNNEL_HOSTNAME" "$([[ "$INCLUDE_CICD" =~ ^[Yy]$ ]] && echo Y || echo n)" "$VERSIONING" "$DB_LAYER"
+' "$TARGET_DIR" "$TEMPLATE" "$PROJECT_NAME" "$DB_PROVIDER" "$PRODUCTION_SCHEME" "$USE_TUNNEL" "$DB_TUNNEL_HOSTNAME" "$([[ "$INCLUDE_CICD" =~ ^[Yy]$ ]] && echo Y || echo n)" "$VERSIONING" "$DB_LAYER" "$STAGING_SCHEME"

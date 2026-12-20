@@ -87,7 +87,7 @@ Rules:
 
 ## Environment variables
 
-GitHub import: `.env.vars.example` (`gh variable set -f`) and `.env.secrets.example` (`gh secret set -f`), environment `deploy`. Local: fill `.env.vars` + `.env.secrets`, then `pnpm env:merge`.
+GitHub import: `.env.vars.example` (`gh variable set -f`) and `.env.secrets.example` (`gh secret set -f`), environment `production` or `staging`. Local: fill `.env.vars` + `.env.secrets`, then `pnpm env:merge`.
 
 Key variables:
 - `DATABASE_URL`: database connection string
@@ -114,4 +114,9 @@ docker compose build && docker compose up -d
 curl -s http://127.0.0.1:8080/api/health
 ```
 
+<!-- @endif -->
+<!-- @if docker -->
+## Deployment
+
+Follow [the deployment guide](docs/DOCKER.md) for {{DEPLOY_SCHEME}}, including first-deploy setup, environment credentials and deployment verification.
 <!-- @endif -->

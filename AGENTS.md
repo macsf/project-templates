@@ -33,7 +33,7 @@ Key vars: `{{PROJECT_NAME}}`, `{{PROJECT_TITLE}}`, `{{PNPM_VERSION}}`, `{{NODE_V
 
 ## Option blocks
 
-Text that only applies to one option sits between `@if <feature>` / `@endif` marker lines (comment prefix `#`, `//`, or `<!-- -->`). `scaffold.sh` `strip_blocks` removes blocks for options not chosen. Features: `semver`, `build` (versioning; one is always on, also for `cli`), `hostinger`, `dokploy`, `docker`, `tunnel`, `sqlite`, `postgres`, `mysql` (`!feature` inverts). After stripping, `check_leftovers` fails the scaffold if Hostinger, Dokploy, tunnel, SQLite, PostgreSQL or MySQL text remains for an option not chosen. New option-specific text needs a marker block or the gate fails. Do not add markers to JSON: use `edit_package_json`.
+Text that only applies to one option sits between `@if <feature>` / `@endif` marker lines (comment prefix `#`, `//`, or `<!-- -->`). `scaffold.sh` `strip_blocks` removes blocks for options not chosen. Features: `semver`, `build` (versioning; one is always on, also for `cli`), `hostinger`, `dokploy`, `dokploy-api`, `docker`, `tunnel`, `sqlite`, `postgres`, `mysql` (`!feature` inverts). After stripping, `check_leftovers` fails the scaffold if Hostinger, Dokploy, tunnel, SQLite, PostgreSQL or MySQL text remains for an option not chosen. New option-specific text needs a marker block or the gate fails. Do not add markers to JSON: use `edit_package_json`.
 
 ## File naming
 
@@ -56,8 +56,10 @@ Text that only applies to one option sits between `@if <feature>` / `@endif` mar
 Docker schemes:
 
 - **Hostinger:** GHCR image, `hostinger/deploy-on-vps@v2`, Traefik labels, loopback ports. Compose has no `build:` key.
-- **Dokploy / Coolify:** CI only. Platform builds Compose (`build:` + `expose:`, no Traefik labels). SQLite uses a named volume.
+- **Dokploy:** CI-gated API deploy via `shared/deploy-dokploy.yml`. Platform builds Compose (`build:` + `expose:`, no Traefik labels). SQLite uses a named volume.
 - **none:** CI only (`library` tier). Docker files are not copied (CLI) or stripped (web).
+
+Production and staging are chosen independently with `--deploy` and `--staging`. GitHub environments are `production` and `staging`, branches are `main` and `staging`.
 
 Runner choice (`--runner github|self-hosted`, prompted when CI is included): `self-hosted` post-processes the copied workflows in `convert_to_self_hosted` (`scaffold.sh`). If a workflow-templates change alters `runs-on`, the Postgres service port, buildx, or `type=gha` lines, update the sed rules there.
 
@@ -103,7 +105,7 @@ Do not add a PM2 / DigitalOcean tarball deploy. That path is retired.
 - Bash with `set -euo pipefail`.
 - Use `sed` substitution for vars (same pattern as `workflow-templates/scaffold.sh`).
 - Reads `workflow-templates/templates/docker-hostinger/` or `docker-compose/` for CI/CD.
-- Copies `docker-compose.hostinger.yml` or `docker-compose.dokploy.yml` to `docker-compose.yml`.
+- Copies the production provider Compose file to `docker-compose.yml` and the staging provider file to `docker-compose.staging.yml`, with a staging-specific project name.
 - Runs `git init` + initial commit in the new project dir.
 - Prompts: name, template, pnpm/Node version, DB provider, deploy scheme, bump deps to npm latest.
 - Flags skip prompts (`--template`, `--name`, `--yes`, `--no-bump`, …). `--yes` requires a target dir and `--template`.
