@@ -147,6 +147,23 @@ Access control (see `lib/auth.ts`):
 - Protect routes with `getServerSession(authOptions)`.
 - Migrations: create them only with `pnpm db:migrate:new <snake_case_name>` (writes the SQL without applying it), review the SQL, then apply with `pnpm prisma:migrate`. Never create, rename or hand-date a migration folder. `pnpm db:check` runs inside `pnpm typecheck` (pre-commit and CI) and rejects malformed, future-dated and duplicate versions. Migrations run on container start, so a bad one blocks the app. Commit the migration files before the first deploy.
 
+## Database notes (Prisma 7)
+
+- Keep `prisma` and `@prisma/client` on the same 7.x. `prisma@latest` can be a pre-release major without `generate`; never let `pnpm update --latest` move one ahead of the other.
+- The connection URL lives in `prisma.config.ts`, and the client needs a driver adapter. The runtime image must contain `prisma.config.ts` or `migrate deploy` fails on start (the Dockerfile copies it).
+- `prisma generate` loads the config, so CI and the Docker build set a placeholder `DATABASE_URL`. The dev scripts run `prisma generate` first, so a schema change never meets a stale client.
+- The app role needs read and write on `_prisma_migrations`.
+<!-- @if postgres -->
+- No `CREATEDB` grant means no shadow database, and `prisma migrate dev` fails. Generate the SQL instead: `pnpm exec prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script`, put it in a folder made by `pnpm db:migrate:new`, then apply with `pnpm prisma:migrate:deploy`.
+- "The server does not support SSL connections" means `sslmode=require` against a private-network server: use `sslmode=disable` there. `pg` treats `prefer` and `require` as `verify-full`, so `prisma.ts` maps `sslmode` to an explicit `ssl` option (only `verify-ca` and `verify-full` check the certificate).
+- Node `pg` does not read `~/.pgpass`. Pass the password to scripts through `PGPASSWORD` without printing it. Never touch `.env*` files.
+<!-- @endif -->
+<!-- @if mysql -->
+- `prisma migrate dev` needs a shadow database, so the migrating user needs the CREATE privilege. Without it, use `pnpm exec prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script`, then `pnpm prisma:migrate:deploy`.
+- The mariadb driver only parses `mariadb://` URLs. Keep `mysql://` in env files; `prisma.ts` converts it. TLS and pool options go in the URL query string (`?ssl=true&connectionLimit=5`).
+- Pass the password to scripts through the environment without printing it. Never touch `.env*` files.
+<!-- @endif -->
+
 ## Git & deploy workflow
 
 - Package manager is pnpm.

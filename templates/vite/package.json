@@ -8,7 +8,7 @@
     "dev:all": "concurrently -n web,server -c cyan,yellow \"pnpm dev:web\" \"pnpm dev:server\"",
     "dev:tunnel": "node scripts/dev-tunnel.mjs",
     "dev:web": "vite dev",
-    "dev:server": "tsx watch server/src/index.ts",
+    "dev:server": "prisma generate && tsx watch server/src/index.ts",
     "build": "pnpm build:web && pnpm build:server",
     "build:web": "vite build",
     "build:server": "tsc -p server/tsconfig.build.json",
