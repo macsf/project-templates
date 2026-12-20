@@ -2,11 +2,24 @@
 
 This project was scaffolded for **{{DEPLOY_SCHEME}}**.
 
-Production uses `main` and `docker-compose.yml`. Create the staging branch before configuring its service. Staging uses `staging` and
-`docker-compose.staging.yml` when configured. Keep credentials, databases, domains,
-and persistent storage separate. Workflows use GitHub environments `production`
-and `staging`; configure branch protection for each. If workflows were omitted at scaffold time, deploy manually. A deployment request succeeds
-when the provider accepts it; check the provider logs for completion.
+## Environment setup
+
+Configure only the environments selected during scaffolding.
+
+| Environment | Git branch | Compose path | GitHub environment | Workflow |
+| --- | --- | --- | --- | --- |
+| Production | `main` | `docker-compose.yml` | `production` | `deploy-production.yml` |
+| Staging | `staging` | `docker-compose.staging.yml` | `staging` | `deploy-staging.yml` |
+
+1. Push the repository to GitHub. If staging is enabled, create and push the `staging` branch.
+2. In GitHub **Settings → Environments**, create each enabled environment and restrict it to its corresponding branch.
+3. Prepare a separate domain, database, application secrets and storage for each environment.
+4. Follow the provider setup below for each environment.
+5. Commit the migration files before deploying. In GitHub **Actions**, select the corresponding deployment workflow, choose **Run workflow**, and select the matching branch.
+6. Check the provider deployment logs and visit `https://<environment-domain>/api/health`. A successful GitHub deployment job confirms acceptance of the request by the provider.
+
+Subsequent pushes to the configured branches trigger deployment after CI passes. The commit-message gate skips pushes containing `[skip deploy]` or consisting entirely of `chore`, `ci`, `docs`, `test` or `build` commits. Manual runs bypass the commit-message gate and still run CI. If CI/CD was omitted during scaffolding, deploy from the provider dashboard.
+
 <!-- @if hostinger -->
 The Hostinger Compose file carries Traefik labels. Do not add them to a platform that injects its own.
 <!-- @endif -->
@@ -102,7 +115,7 @@ Three credentials, easy to mix up:
 Hostinger project names are `{{PROJECT_NAME}}` for production and `{{PROJECT_NAME}}-staging` for staging. Use distinct ports and Traefik router names.
 Compose **pulls** `APP_IMAGE`. There is no `build:` key. Publish on `127.0.0.1` only.
 
-Import from the split env files (fill in, drop blank lines):
+Import the relevant Hostinger and application values from the split example files (fill in, drop blank lines, and use separate values for each environment). The following example imports production values. For staging, use `--env staging` on both commands.
 
 ```bash
 cp .env.vars.example /tmp/{{PROJECT_NAME}}.vars
@@ -145,36 +158,62 @@ For a manually configured Compose target, configure deployment in the platform.
 2. Set secrets and variables in the Environment tab (same names as `.env.secrets.example` / `.env.vars.example`).
 3. Domains tab: service `web`, container port `8080`, HTTPS on.
 <!-- @if dokploy-api -->
-4. For Dokploy targets, disable Auto Deploy in Dokploy. In GitHub Settings → Environments, create the corresponding `production` or `staging` environment. Set variables `DOKPLOY_URL` (instance origin) and `DOKPLOY_COMPOSE_ID` (service ID), and secret `DOKPLOY_API_KEY`. GitHub Actions calls `/api/compose.deploy` after CI passes. Check deployment logs in Dokploy for completion. The API deploys the current tip of the configured branch.
+4. For Dokploy targets, disable **Auto Deploy** in the service settings so repository pushes do not bypass CI. Generate an API key in **Settings → Profile → API/CLI Keys**.
+5. In GitHub **Settings → Environments**, select the corresponding `production` or `staging` environment and add these settings.
+
+| Kind | Name | Value |
+| --- | --- | --- |
+| Variable | `DOKPLOY_URL` | Instance URL, e.g. `https://deploy.example.com` |
+| Variable | `DOKPLOY_COMPOSE_ID` | ID of the Compose service for this environment |
+| Secret | `DOKPLOY_API_KEY` | API key generated in Dokploy |
+
+To find a Compose ID, call the read-only `GET /api/project.all` endpoint with the API key in the `x-api-key` header. Locate the project, environment and Compose service in the response and copy its `composeId`. Use the [Dokploy API guide](https://docs.dokploy.com/docs/api) for authentication and the [Compose API reference](https://docs.dokploy.com/docs/api/compose) for deployment.
+
+The GitHub runner must be able to reach the instance URL. GitHub Actions calls `POST /api/compose.deploy` only after CI succeeds, using the environment-specific service ID. Dokploy builds the current tip of the service's configured branch. Keep application runtime settings in Dokploy's Environment tab and the API credentials in GitHub. Review the deployment logs in Dokploy after running the workflow.
 <!-- @endif -->
-5. `DATABASE_URL` must use a hostname reachable from the container (not `localhost`).
-6. Local: `docker compose up --build` (override publishes 8080).
+### Application settings
+
+In the service Environment tab, set `DATABASE_URL` to a database reachable from the container, `SESSION_SECRET`, `FRONTEND_URL=https://<environment-domain>`, Google OAuth credentials and the desired login allowlist. Set `VITE_GOOGLE_CLIENT_ID` and `VITE_API_BASE_URL=/api` before building. Add the corresponding HTTPS origin in Google Cloud OAuth settings.
 
 <!-- @endif -->
 ## Local smoke
 
+Use local application settings and a local or development database. Create and commit the initial migration before testing the container.
+
 ```bash
 <!-- @if prisma -->
-pnpm prisma:migrate   # commit the migration files
+pnpm prisma:migrate
 <!-- @endif -->
 <!-- @if pg -->
-pnpm db:migrate        # commit db/migrations
+pnpm db:migrate
 <!-- @endif -->
-
-docker compose build
-docker compose up -d
-curl -s http://127.0.0.1:8080/api/health
 ```
 
-<!-- @if hostinger -->
-Hostinger compose locally:
+The examples use the default Compose file. To test staging, replace `docker-compose.yml` with `docker-compose.staging.yml` if it exists.
+<!-- @if dokploy -->
+
+For a platform-built Compose file, run:
 
 ```bash
-docker build -t {{PROJECT_NAME}}:local --build-arg VITE_API_BASE_URL=/api .
-APP_IMAGE={{PROJECT_NAME}}:local docker compose up
+docker compose -f docker-compose.yml up -d --build
+```
+<!-- @endif -->
+<!-- @if hostinger -->
+
+For a Hostinger Compose file, build the image first:
+
+```bash
+docker build -t {{PROJECT_NAME}}:local --build-arg VITE_API_BASE_URL=/api --build-arg VITE_GOOGLE_CLIENT_ID="$VITE_GOOGLE_CLIENT_ID" .
+APP_IMAGE={{PROJECT_NAME}}:local docker compose -f docker-compose.yml up -d
+```
+<!-- @endif -->
+
+Check health from inside the web container (container port 8080):
+
+```bash
+docker compose -f docker-compose.yml exec web node -e 'fetch("http://127.0.0.1:8080/api/health").then(r => { console.log(r.status); if (!r.ok) process.exit(1) }).catch(() => process.exit(1))'
 ```
 
-<!-- @endif -->
 ## Entrypoint
 
 Starts as root, drops to `HOST_UID`:`HOST_GID` when those are non-zero, runs

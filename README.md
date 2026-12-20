@@ -86,7 +86,7 @@ pnpm dev:all    # vite
 pnpm dev        # nextjs or cli
 ```
 
-Local container smoke (Docker schemes): `docker compose build && docker compose up -d` → http://127.0.0.1:8080
+For local container smoke tests, follow the generated `docs/DOCKER.md` for the chosen provider.
 
 ## Deploy schemes
 
@@ -94,7 +94,7 @@ Local container smoke (Docker schemes): `docker compose build && docker compose 
 | --- | --- | --- | --- |
 | **Hostinger** | CI, build/push GHCR, `hostinger/deploy-on-vps@v2` | Pulls `APP_IMAGE`, Traefik labels | no `build:`, ports on `127.0.0.1`, Traefik labels |
 | **Dokploy** | CI, then Compose deployment API | Builds `Dockerfile` from the repo | `build:` + `expose:`, no Traefik labels |
-| **none** | CI only (`library` tier) | You run it (or publish the CLI) | Docker files stripped |
+| **none** | CI only (`library` tier) | You run it (or publish the CLI) | Docker files stripped when both environments are disabled |
 
 Push to `main` deploys production and push to `staging` deploys staging when configured, unless every commit in it is `chore:`, `ci:`, `docs:`, `test:` or `build:`, or any commit message contains `[skip deploy]`. `workflow_dispatch` always deploys.
 
@@ -102,7 +102,7 @@ Push to `main` deploys production and push to `staging` deploys staging when con
 
 Hostinger first deploy: [`docs/HOSTINGER.md`](docs/HOSTINGER.md). After scaffolding, the same steps live in `docs/DOCKER.md`.
 
-Need: GitHub environment `deploy` (API key, VM ID, Traefik, app secrets), VPS SSH deploy key on the repo, `docker login ghcr.io` on the VPS, DNS, unique loopback `PORT`, committed Prisma migrations. Project name at least 3 characters.
+Hostinger uses the GitHub environment `production` or `staging` with its API key, VM ID, routing variables and app secrets. Dokploy uses the matching GitHub environment with `DOKPLOY_URL`, `DOKPLOY_COMPOSE_ID` and secret `DOKPLOY_API_KEY`. Disable Dokploy Auto Deploy. The generated `docs/DOCKER.md` walks users through both providers, including creating the service and retrieving its ID.
 
 ## Template variables
 

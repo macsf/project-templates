@@ -146,3 +146,8 @@ curl -s http://127.0.0.1:8080/api/health
 ```
 
 <!-- @endif -->
+<!-- @if docker -->
+## Deployment
+
+Follow [the deployment guide](docs/DOCKER.md) for {{DEPLOY_SCHEME}}, including first-deploy setup, environment credentials and deployment verification.
+<!-- @endif -->
