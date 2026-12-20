@@ -145,6 +145,7 @@ Access control (see `lib/auth.ts`):
 - Add routes under `app/` following App Router conventions.
 - Server components fetch data directly; client components use SWR/React Query.
 - Protect routes with `getServerSession(authOptions)`.
+- Tests: DB integration tests read `TEST_DATABASE_URL` and skip when it is unset (CI sets it for a PostgreSQL project). A local run that skips them must say so in the report. Pin planner-dependent `EXPLAIN` tests with `ANALYZE` or enough rows, and delete tests that pin layout tuning numbers.
 - Docs: update `docs/` in the same change as any non-trivial feature, API change, workflow or architecture shift (skip trivial fixes and UI tweaks). Keep public API docs (`docs/API.md`, `openapi.yaml`) to the public routes; app-only routes stay out of them. Record the host and other setup choices only in the "Setup decisions" section below, so docs never name a host this project does not use.
 - Migrations: create them only with `pnpm db:migrate:new <snake_case_name>` (writes the SQL without applying it), review the SQL, then apply with `pnpm prisma:migrate`. Never create, rename or hand-date a migration folder. `pnpm db:check` runs inside `pnpm typecheck` (pre-commit and CI) and rejects malformed, future-dated and duplicate versions. Migrations run on container start, so a bad one blocks the app. Commit the migration files before the first deploy.
 
@@ -183,7 +184,7 @@ Access control (see `lib/auth.ts`):
 - Deploy with Docker ({{DEPLOY_SCHEME}}). See `docs/DOCKER.md`. No pm2.
 <!-- @endif -->
 <!-- @if hostinger -->
-- Hostinger: a push to `main` deploys unless every commit in it is `chore` or any commit says `[skip deploy]`. `workflow_dispatch` always deploys.
+- Hostinger: a push to `main` deploys unless every commit in it is `chore`, `ci`, `docs`, `test` or `build`, or any commit says `[skip deploy]`. `workflow_dispatch` always deploys.
 <!-- @endif -->
 <!-- @if semver -->
 - Version bump: versions live in `package.json`, bumped by hand. One `release: vX.Y.Z` commit (touches only `version`), made on `main` after merging the feature branch and right before `git push`, so one push is one deploy. Never `chore:` for a bump (the gate skips it). `feat` is minor, `fix` is patch, breaking is major.

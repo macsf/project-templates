@@ -88,7 +88,7 @@ Do not add a PM2 / DigitalOcean tarball deploy. That path is retired.
   Entrypoint runs `prisma migrate deploy`; commit migration files before first deploy.
 - Never commit secrets or `.env` files.
 - Husky pre-commit: `lint-staged` then `pnpm typecheck`.
-- Conventional commits. Hostinger deploys on any push to `main` unless every commit is `chore` or says `[skip deploy]`.
+- Conventional commits. Hostinger deploys on any push to `main` unless every commit is `chore`, `ci`, `docs`, `test` or `build`, or says `[skip deploy]`.
 - Prisma 7: `prisma.config.ts` holds the datasource URL (no `url` in `schema.prisma`), `PrismaClient` needs a driver adapter. `pg` treats `sslmode=prefer|require` like verify-full, so `resolveConnection` in `prisma.ts` maps sslmode to an explicit `ssl` option. Never let `pnpm update --latest` move `prisma` ahead of `@prisma/client` (its npm `latest` tag can be a pre-release major); `scaffold.sh` re-pins it.
 - TypeScript 7: `typescript` is an alias of `@typescript/typescript6` (typescript-eslint and Next load the TS API), `typescript7` provides the `tsc` binary. TS 6+ no longer auto-includes `@types/*`: list `types` in tsconfig when a template needs them.
 - Dev DB tunnel: `scripts/dev-tunnel.mjs` reads `DB_TUNNEL_HOSTNAME` / `DB_TUNNEL_PORT` / `CF_ACCESS_*` from env. Never hard-code a hostname.

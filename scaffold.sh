@@ -369,6 +369,17 @@ check_leftovers() {
   return "$problems"
 }
 
+# Full pnpm version for the packageManager field (corepack and pnpm/action-setup need x.y.z).
+resolve_pnpm_full() {
+  local want="$1" local_v found
+  if [[ "$want" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "$want"; return 0; fi
+  local_v="$(pnpm --version 2>/dev/null || true)"
+  if [[ "$local_v" == "${want}."* ]]; then echo "$local_v"; return 0; fi
+  found="$(npm view "pnpm@${want}" version 2>/dev/null | tail -1 | awk '{print $NF}' | tr -d "'" || true)"
+  [[ "$found" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+  echo "$found"
+}
+
 # ── Validate tools ────────────────────────────────────────────────────────────
 
 for cmd in git pnpm node sed find cp awk grep; do
@@ -843,6 +854,11 @@ if [[ "$VERSIONING" == "build" ]]; then
   copy_rendered "$SCRIPT_DIR/shared/build-info.mjs" "$TARGET_DIR/scripts/build-info.mjs"
   printf 'node scripts/build-info.mjs %s\ngit add %s\n' "$BUILD_INFO" "$BUILD_INFO" >> "$TARGET_DIR/.husky/pre-commit"
 fi
+
+# CI (pnpm/action-setup) and the Docker image (corepack) read the pnpm version from here.
+PNPM_FULL="$(resolve_pnpm_full "$PNPM_VERSION")" \
+  || error "Cannot resolve a full pnpm version for '$PNPM_VERSION'. Pass --pnpm x.y.z"
+edit_package_json "$TARGET_DIR" "p.packageManager = \"pnpm@${PNPM_FULL}\";"
 
 # ── CI/CD workflows ────────────────────────────────────────────────────────────
 
