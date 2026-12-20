@@ -4,7 +4,12 @@ import cors from "cors";
 import path from "path";
 import { fileURLToPath } from "url";
 import { env } from "./config/env.js";
+// @if prisma
 import { prisma } from "./lib/prisma.js";
+// @endif
+// @if pg
+import { pool } from "./lib/db.js";
+// @endif
 import { healthRouter } from "./routes/health.js";
 import { authRouter } from "./routes/auth.js";
 
@@ -43,7 +48,12 @@ async function start() {
   }
 
   try {
+    // @if prisma
     await prisma.$connect();
+    // @endif
+    // @if pg
+    await pool.query("SELECT 1");
+    // @endif
     app.listen(env.PORT, () => {
       console.log(`Server listening on http://localhost:${env.PORT}`);
     });

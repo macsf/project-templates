@@ -30,8 +30,13 @@ ENV VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID \
     DATABASE_URL="{{DB_BUILD_URL}}" \
     NODE_ENV=production
 COPY . .
+# @if prisma
 RUN pnpm exec prisma generate \
   && pnpm run build
+# @endif
+# @if pg
+RUN pnpm run build
+# @endif
 
 FROM base AS runtime
 WORKDIR /app
@@ -48,8 +53,14 @@ COPY --from=build /app/package.json /app/pnpm-lock.yaml /app/pnpm-workspace.yaml
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/build ./build
+# @if prisma
 COPY --from=build /app/prisma ./prisma
 COPY --from=build /app/prisma.config.ts ./
+# @endif
+# @if pg
+COPY --from=build /app/db ./db
+COPY --from=build /app/scripts ./scripts
+# @endif
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 

@@ -1,12 +1,22 @@
 # {{PROJECT_TITLE}}
 
+<!-- @if prisma -->
 Fullstack TypeScript app — React (Vite) + Express + Prisma ({{DB_LABEL}}).
+<!-- @endif -->
+<!-- @if pg -->
+Fullstack TypeScript app — React (Vite) + Express + pg ({{DB_LABEL}}).
+<!-- @endif -->
 
 ## Stack
 
 - **Frontend**: React, Vite, TypeScript, Tailwind CSS, shadcn/ui
 - **Backend**: Express, TypeScript
+<!-- @if prisma -->
 - **Database**: {{DB_LABEL}} via Prisma
+<!-- @endif -->
+<!-- @if pg -->
+- **Database**: {{DB_LABEL}} via pg, SQL migrations in `db/migrations`
+<!-- @endif -->
 - **Auth**: Google OAuth + HMAC-signed httpOnly session cookies
 - **Package manager**: pnpm
 
@@ -30,7 +40,12 @@ pnpm env:merge   # writes .env (Vite, Express, Compose)
 
 ```bash
 pnpm install
+<!-- @if prisma -->
 pnpm prisma:migrate  # runs prisma migrate dev
+<!-- @endif -->
+<!-- @if pg -->
+pnpm db:migrate  # applies db/migrations
+<!-- @endif -->
 ```
 
 3. Start development servers:
@@ -69,10 +84,20 @@ The script is `scripts/dev-tunnel.mjs`. It does nothing if the local port is alr
 
 Rules:
 
+<!-- @if prisma -->
 - Use a separate dev database and role, never production, when running `prisma:migrate`.
 - `prisma migrate dev` needs a role with `CREATEDB` (it creates a shadow database). Ask your DB admin.
+<!-- @endif -->
+<!-- @if pg -->
+- Use a separate dev database and role, never production, when running `db:migrate`.
+<!-- @endif -->
 - The tunnel binds to `127.0.0.1` only. Never forward to `0.0.0.0`.
+<!-- @if prisma -->
 - Self-signed server certificate: keep the default `sslmode` handling in `lib/prisma.ts` (encrypt without verifying).
+<!-- @endif -->
+<!-- @if pg -->
+- Self-signed server certificate: keep the default `sslmode` handling in `server/src/lib/db.ts` (encrypt without verifying).
+<!-- @endif -->
 
 <!-- @endif -->
 ## Commands
@@ -86,8 +111,16 @@ Rules:
 | `pnpm lint`              | ESLint                             |
 | `pnpm format`            | Prettier                           |
 | `pnpm test`              | Run tests (Vitest)                 |
+<!-- @if prisma -->
 | `pnpm prisma:migrate`    | Apply migrations (dev)             |
 | `pnpm prisma:generate`   | Regenerate Prisma client           |
+<!-- @endif -->
+<!-- @if pg -->
+| `pnpm db:migrate`        | Apply pending migrations           |
+| `pnpm db:migrate:down`   | Revert the newest migration        |
+| `pnpm db:migrate:status` | List applied and pending migrations |
+| `pnpm db:migrate:new <name>` | Create an empty migration pair |
+<!-- @endif -->
 | `pnpm env:merge`         | Merge `.env.vars` + `.env.secrets` into `.env` |
 
 ## Environment variables
@@ -102,7 +135,12 @@ The Express server serves the built Vite frontend as static files when `NODE_ENV
 Docker only ({{DEPLOY_SCHEME}}). See [`docs/DOCKER.md`](docs/DOCKER.md).
 
 ```bash
+<!-- @if prisma -->
 pnpm prisma:migrate    # commit migration files before the first deploy
+<!-- @endif -->
+<!-- @if pg -->
+pnpm db:migrate        # commit db/migrations before the first deploy
+<!-- @endif -->
 docker compose build && docker compose up -d
 curl -s http://127.0.0.1:8080/api/health
 ```

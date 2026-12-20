@@ -7,7 +7,12 @@
 | Frontend | React + Vite + TypeScript |
 | Styling | Tailwind CSS (oklch), shadcn/ui new-york |
 | Backend | Express + TypeScript (tsx, NodeNext) |
+<!-- @if prisma -->
 | Database | {{DB_LABEL}} via Prisma |
+<!-- @endif -->
+<!-- @if pg -->
+| Database | {{DB_LABEL}} via `pg`, SQL migrations in `db/migrations` |
+<!-- @endif -->
 | Auth | Google OAuth + HMAC SHA-256 session cookies |
 | Testing | Vitest + jsdom + Testing Library |
 | Package Mgr | pnpm |
@@ -24,9 +29,17 @@
 | `server/src/auth/google.ts` | Google ID token verification |
 | `server/src/routes/auth.ts` | `/api/auth/*` routes |
 | `server/src/middleware/require-auth.ts` | Auth guard middleware |
+<!-- @if prisma -->
 | `server/src/lib/prisma.ts` | Prisma singleton (driver adapter, sslmode mapping) |
 | `prisma.config.ts` | Prisma 7 CLI config (datasource URL, migrations path) |
 | `prisma/schema.prisma` | DB schema (User + Session) |
+<!-- @endif -->
+<!-- @if pg -->
+| `server/src/lib/db.ts` | `pg` pool, `query` helpers, sslmode mapping |
+| `db/migrations/` | Hand-written `<YYYYMMDDHHMMSS>_<name>.up.sql` and `.down.sql` pairs |
+| `scripts/db-migrate.mjs` | Migration runner: `up`, `down`, `status` |
+| `scripts/lib/migrations.mjs` | Migration planning rules (unit-tested) |
+<!-- @endif -->
 | `vite.config.ts` | Vite config (proxy, plugins) |
 <!-- @if docker -->
 | `docs/DOCKER.md` | Docker deploy notes ({{DEPLOY_SCHEME}}) |
@@ -46,8 +59,15 @@ pnpm typecheck        # Type-check frontend + server
 pnpm lint             # ESLint
 pnpm format           # Prettier
 pnpm test             # Vitest
+<!-- @if prisma -->
 pnpm prisma:migrate   # Run migrations (dev)
 pnpm prisma:generate  # Regenerate Prisma client
+<!-- @endif -->
+<!-- @if pg -->
+pnpm db:migrate         # Apply pending migrations
+pnpm db:migrate:down    # Revert the newest migration (--all for every one)
+pnpm db:migrate:status  # List applied and pending migrations
+<!-- @endif -->
 pnpm env:merge        # Merge .env.vars + .env.secrets → .env
 ```
 
@@ -60,7 +80,12 @@ pnpm env:merge        # Merge .env.vars + .env.secrets → .env
 | Utility/lib files | kebab-case | `lib/format-date.ts` |
 | Server routes | kebab-case | `server/src/routes/user.ts` |
 | Hooks | camelCase with `use` prefix | `hooks/useMediaQuery.ts` |
+<!-- @if prisma -->
 | DB columns | snake_case (via Prisma map) | `@map("created_at")` |
+<!-- @endif -->
+<!-- @if pg -->
+| DB columns | snake_case | `created_at` |
+<!-- @endif -->
 
 ## Patterns
 
@@ -70,11 +95,21 @@ pnpm env:merge        # Merge .env.vars + .env.secrets → .env
 2. Import and mount in `server/src/index.ts` as `/api/<name>`
 3. Use `requireAuth` for protected endpoints
 
+<!-- @if prisma -->
 ### Adding a new Prisma model
 
 1. Edit `prisma/schema.prisma`
 2. Run `pnpm db:migrate:new describe_change`, review the SQL, then `pnpm prisma:migrate`
 3. Run `pnpm prisma:generate`
+<!-- @endif -->
+<!-- @if pg -->
+### Adding a table or column
+
+1. Run `pnpm db:migrate:new describe_change`. It writes an empty `.up.sql` and `.down.sql` pair
+2. Write both files. The down file must undo the up file, or say `-- irreversible: <reason>`
+3. Run `pnpm db:migrate`, then `pnpm db:migrate:down` and `pnpm db:migrate` again to prove both directions
+4. Query with `query` or `queryOne` from `server/src/lib/db.ts`. Pass values as parameters (`$1`), never build SQL from input
+<!-- @endif -->
 
 ### Adding a UI component
 
@@ -125,8 +160,14 @@ When `DEV_BYPASS_AUTH=true`, every request is authenticated as `DEV_USER_EMAIL`.
 - Add routes in `server/src/routes/`, protect with `requireAuth`.
 - Docs: update `docs/` in the same change as any non-trivial feature, API change, workflow or architecture shift (skip trivial fixes and UI tweaks). Keep public API docs (`docs/API.md`, `openapi.yaml`) to the public routes; app-only routes stay out of them. Record the host and other setup choices only in the "Setup decisions" section below, so docs never name a host this project does not use.
 - Database: {{DB_LABEL}} only. Use migrations (not `db push`) for schema changes.
+<!-- @if prisma -->
 - Migrations: create them only with `pnpm db:migrate:new <snake_case_name>` (writes the SQL without applying it), review the SQL, then apply with `pnpm prisma:migrate`. Never create, rename or hand-date a migration folder. `pnpm db:check` runs inside `pnpm typecheck` (pre-commit and CI) and rejects malformed, future-dated and duplicate versions. Migrations run on container start, so a bad one blocks the app. Commit the migration files before the first deploy.
+<!-- @endif -->
+<!-- @if pg -->
+- Migrations: create them only with `pnpm db:migrate:new <snake_case_name>` (writes an empty pair, versioned in Asia/Bangkok time), write both SQL files, then apply with `pnpm db:migrate`. Never edit a migration that has run anywhere: add a new one. Put indexes in their own migration. Never create, rename or hand-date a migration file. `pnpm db:check` runs inside `pnpm typecheck` (pre-commit and CI) and rejects malformed, future-dated and duplicate versions and empty files. Migrations run on container start, so a bad one blocks the app. The runner throws on a migration that sorts below the latest applied one, and on an applied migration with no file.
+<!-- @endif -->
 
+<!-- @if prisma -->
 ## Database notes (Prisma 7)
 
 - Keep `prisma` and `@prisma/client` on the same 7.x. `prisma@latest` can be a pre-release major without `generate`; never let `pnpm update --latest` move one ahead of the other.
@@ -136,6 +177,15 @@ When `DEV_BYPASS_AUTH=true`, every request is authenticated as `DEV_USER_EMAIL`.
 <!-- @endif -->
 - `prisma generate` loads the config, so CI and the build set a placeholder `DATABASE_URL`. The dev scripts run `prisma generate` first, so a schema change never meets a stale client.
 - The app role needs read and write on `_prisma_migrations`.
+<!-- @endif -->
+<!-- @if pg -->
+## Database notes (raw pg)
+
+- `pg` is the only database layer. There is no ORM, so every query is SQL with `$1` parameters. Map rows to types by hand.
+- The app role needs read and write on `schema_migrations`, and the migration role needs DDL rights.
+- Squashing history: write the whole schema as one migration named `baseline` with the version of the newest migration it replaces, delete the older files, and keep later migrations above it. On a database that already has history, the runner replaces the old `schema_migrations` rows with the baseline row without running its SQL. It refuses a database that is behind the squash point: migrate that one with the old files first.
+- Extensions such as `pgvector` go in a migration (`CREATE EXTENSION IF NOT EXISTS vector;`), and the dev and production databases need the extension installed.
+<!-- @endif -->
 - Seed data: default rows the app needs to work (default folders, roles, settings) ship as a seed migration, so every environment has them. Seed scripts or code constants only appear where they run, and production can miss them. List these defaults in `docs/`. Code must never ship without the rows it expects.
 - One-time backfills run automatically on first boot, never as a manual step. Guard them with a marker row, so they run once, and a lock, so two instances do not run them together.
 <!-- @if postgres -->
@@ -149,8 +199,13 @@ When `DEV_BYPASS_AUTH=true`, every request is authenticated as `DEV_USER_EMAIL`.
 <!-- @endif -->
 - Dev data: dev data is often too thin to test a change. Provide a realistic dev dataset, or list "verify in production" steps for the release in its notes.
 <!-- @if postgres -->
+<!-- @if prisma -->
 - No `CREATEDB` grant means no shadow database, and `prisma migrate dev` fails. Generate the SQL instead: `pnpm exec prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script`, put it in a folder made by `pnpm db:migrate:new`, then apply with `pnpm prisma:migrate:deploy`.
 - "The server does not support SSL connections" means `sslmode=require` against a private-network server: use `sslmode=disable` there. `pg` treats `prefer` and `require` as `verify-full`, so `prisma.ts` maps `sslmode` to an explicit `ssl` option (only `verify-ca` and `verify-full` check the certificate).
+<!-- @endif -->
+<!-- @if pg -->
+- "The server does not support SSL connections" means `sslmode=require` against a private-network server: use `sslmode=disable` there. `pg` treats `prefer` and `require` as `verify-full`, so `server/src/lib/db.ts` and `scripts/db-migrate.mjs` map `sslmode` to an explicit `ssl` option (only `verify-ca` and `verify-full` check the certificate).
+<!-- @endif -->
 - Node `pg` does not read `~/.pgpass`. Pass the password to scripts through `PGPASSWORD` without printing it. Never touch `.env*` files.
 <!-- @endif -->
 <!-- @if mysql -->
