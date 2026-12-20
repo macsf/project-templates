@@ -109,28 +109,28 @@ else
 fi
 
 # The action ending only means the compose project was applied. Wait for the containers to settle.
-echo "Waiting up to ${HEALTH_TIMEOUT}s for web to become healthy"
+HEALTH_SERVICE="${HEALTH_SERVICE:-web}"
+echo "Waiting up to ${HEALTH_TIMEOUT}s for ${HEALTH_SERVICE} to become healthy"
 waited=0
 while :; do
   split_response "$(api GET "/docker/${PROJECT}/containers")"
   containers="$(printf '%s' "$RESP_BODY" | jq -c "${JQ_ITEMS}"'.' 2>/dev/null || echo '[]')"
-  bad="$(printf '%s' "$containers" | jq -r '[.[]? | select(.state=="restarting" or .state=="dead" or (.state=="exited" and (.name | test("migrate") | not)))] | length' 2>/dev/null || echo 0)"
-  migrate_failed="$(printf '%s' "$containers" | jq -r '[.[]? | select((.name | test("migrate")) and .state=="exited" and ((.status // "") | test("Exited \\(0\\)") | not))] | length' 2>/dev/null || echo 0)"
-  web_ok="$(printf '%s' "$containers" | jq -r '[.[]? | select((.name | test("web")) and .state=="running" and (.health=="healthy" or (.health // "")==""))] | length' 2>/dev/null || echo 0)"
-  web_healthy="$(printf '%s' "$containers" | jq -r '[.[]? | select((.name | test("web")) and .health=="healthy")] | length' 2>/dev/null || echo 0)"
+  bad="$(printf '%s' "$containers" | jq -r '[.[]? | select(.state=="restarting" or .state=="dead" or (.state=="exited" and ((.status // "") | test("Exited \\(0\\)") | not)))] | length' 2>/dev/null || echo 0)"
+  svc_ok="$(printf '%s' "$containers" | jq -r --arg s "$HEALTH_SERVICE" '[.[]? | select((.name | test($s)) and .state=="running" and (.health=="healthy" or (.health // "")==""))] | length' 2>/dev/null || echo 0)"
+  svc_healthy="$(printf '%s' "$containers" | jq -r --arg s "$HEALTH_SERVICE" '[.[]? | select((.name | test($s)) and .health=="healthy")] | length' 2>/dev/null || echo 0)"
 
-  if [ "$bad" != "0" ] || [ "$migrate_failed" != "0" ]; then
+  if [ "$bad" != "0" ]; then
     echo "A container is failing:" >&2
     diagnostics
     exit 1
   fi
-  if [ "$web_healthy" != "0" ]; then
-    echo "web is healthy:"
+  if [ "$svc_healthy" != "0" ]; then
+    echo "${HEALTH_SERVICE} is healthy:"
     print_containers
     exit 0
   fi
   if [ "$waited" -ge "$HEALTH_TIMEOUT" ]; then
-    echo "web did not become healthy within ${HEALTH_TIMEOUT}s (running without a healthcheck result: ${web_ok})" >&2
+    echo "${HEALTH_SERVICE} did not become healthy within ${HEALTH_TIMEOUT}s (running without a healthcheck result: ${svc_ok})" >&2
     diagnostics
     exit 1
   fi
