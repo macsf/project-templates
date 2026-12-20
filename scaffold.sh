@@ -87,7 +87,7 @@ Options:
   --node VERSION              default 24
   --db sqlite|postgres|mysql  sqlite is nextjs only (default: postgres for vite, sqlite for nextjs)
   --database-url URL
-  --tunnel / --no-tunnel      develop against a Postgres behind a Cloudflare Access tunnel
+  --tunnel / --no-tunnel      develop against a PostgreSQL or MySQL database behind a Cloudflare Access tunnel
   --tunnel-hostname HOST      Cloudflare Access hostname of the database (implies --tunnel)
   --tunnel-port N             local port for the tunnel (default 5432)
   --app-port N
