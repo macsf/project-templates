@@ -232,7 +232,8 @@ resolve_runner() {
 
 # Point the copied workflows at the self-hosted runner.
 # The machine's own services share localhost, so fixed service ports and the
-# gha buildx cache are replaced (layer cache persists on the runner).
+# gha buildx cache are replaced (layer cache persists on the runner), and the
+# setup-node pnpm cache gives way to a persistent pnpm store on the runner.
 convert_to_self_hosted() {
   local wf_dir="$1"
   local file
@@ -244,6 +245,12 @@ convert_to_self_hosted() {
       -e "s|127\\.0\\.0\\.1:5432/|127.0.0.1:\${{ job.services.postgres.ports['5432'] }}/|" \
       -e '/uses: docker\/setup-buildx-action/d' \
       -e '/^[[:space:]]*cache-(from|to): type=gha/d' \
+      -e '/^[[:space:]]*cache: pnpm[[:space:]]*$/d' \
+      -e 's|^([[:space:]]*)- run: pnpm install --frozen-lockfile[[:space:]]*$|\1# The runner keeps its disk between runs: a fixed store beats the GitHub-hosted cache.\
+\1- name: Use a persistent pnpm store\
+\1  run: echo "pnpm_config_store_dir=$HOME/.pnpm-store" >> "$GITHUB_ENV"\
+\
+\1- run: pnpm install --frozen-lockfile|' \
       "$file"
     rm -f "${file}.bak"
     echo "  converted $file"

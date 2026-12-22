@@ -151,7 +151,7 @@ The scaffold copies the matching CI tier (`docker-hostinger`, `docker-compose`, 
 ### CI runner
 
 - `github` (default): workflows keep `runs-on: ubuntu-latest`.
-- `self-hosted`: `scaffold.sh` rewrites the copied workflows for a runner labelled `self-hosted, linux, x64, homelab`. It changes `runs-on`, turns the fixed Postgres service port `5432:5432` into a dynamic port (the host's own Postgres shares `localhost`), and drops `setup-buildx-action` plus the `type=gha` cache (layer cache persists on the runner).
+- `self-hosted`: `scaffold.sh` rewrites the copied workflows for a runner labelled `self-hosted, linux, x64, homelab`. It changes `runs-on`, turns the fixed Postgres service port `5432:5432` into a dynamic port (the host's own Postgres shares `localhost`), drops `setup-buildx-action` plus the `type=gha` cache (layer cache persists on the runner), and replaces `cache: pnpm` with a fixed `~/.pnpm-store` on the runner (the store persists, so no GitHub cache download).
 - Register the runner for the new repo before the first push, or jobs queue. Use it for private repos you control only (the runner has Docker access, which is root-equivalent).
 
 ### Mixed deployments
